@@ -25,3 +25,4 @@ frontend/test-results/
 frontend/playwright-report/
 frontend/captures/
 /verified-reports/
+/data/raw/

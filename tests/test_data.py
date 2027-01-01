@@ -1,4 +1,5 @@
 import io
+import urllib.request
 import json
 from decimal import Decimal
 
@@ -42,7 +43,7 @@ def test_invalid_import_preserves_curated_file(module, payload, tmp_path, monkey
     monkeypatch.setattr(module, "RAW", tmp_path / "raw")
     monkeypatch.setattr(module, "CURATED", tmp_path / "rates.csv")
     monkeypatch.setenv("NYFED_REFERENCE_RATES_URL", "https://example.invalid/rates")
-    monkeypatch.setattr(module.urllib.request, "urlopen", lambda *args, **kwargs: io.StringIO(json.dumps(payload)))
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *args, **kwargs: io.BytesIO(json.dumps(payload).encode()))
     module.CURATED.write_text("previous version")
     with pytest.raises(ValueError):
         module.main()
@@ -116,3 +117,49 @@ def test_invalid_headers(curated, header, error):
     (curated / "yield_curve_points.csv").write_text(header + "\n")
     with pytest.raises(AssertionError, match=error):
         validate_data.main()
+
+
+@pytest.mark.parametrize("module,data,expected", [
+    (curve, b'{"data":[{"record_date":"2025-11-01","1mo":1},{"record_date":"2025-11-02","2yr":0,"1mo":-0.1234567890123456789}]}',
+     "2025-11-02,1M,-0.1234567890123456789,UST_TREASURY\n2025-11-02,2Y,0,UST_TREASURY\n"),
+    (rates, b'{"refRates":[{"date":"2025-11-02","type":"SOFR","rate":0},{"date":"2025-11-01","type":"EFFR","rate":2}]}',
+     "2025-11-01,EFFR,2,,NYFED\n2025-11-02,SOFR,0,,NYFED\n"),
+])
+def test_offline_import_preserves_input_bytes_and_decimal_values(tmp_path, monkeypatch, module, data, expected):
+    monkeypatch.delenv("NYFED_REFERENCE_RATES_URL", raising=False)
+    monkeypatch.setattr(module, "RAW", tmp_path / "raw")
+    monkeypatch.setattr(module, "CURATED", tmp_path / "curated" / "points.csv")
+    path = tmp_path / "response.json"
+    path.write_bytes(data)
+    module.main(path)
+    saved, = module.RAW.iterdir()
+    assert saved.read_bytes() == data
+    assert module.CURATED.read_text().split("\n", 1)[1] == expected
+    module.main(saved)
+    assert saved.read_bytes() == data
+
+
+@pytest.mark.parametrize("module,row", [
+    (curve, {"record_date": "2026-01-01", "1mo": 1}),
+    (rates, {"date": "2026-01-01", "type": "EFFR", "rate": 1}),
+])
+def test_ambiguous_dates_and_failed_writes_leave_previous_files_intact(module, row, tmp_path, monkeypatch):
+    from scripts import market_files
+    monkeypatch.setattr(module, "RAW", tmp_path / "raw")
+    monkeypatch.setattr(module, "CURATED", tmp_path / "points.csv")
+    path = tmp_path / "response.json"
+    path.write_text(json.dumps({"data": [row]}))
+    module.main(path)
+    snapshot = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file() and p != path}
+    path.write_text(json.dumps({"data": [row, row]}))
+    with pytest.raises(ValueError, match="Duplicate"):
+        module.main(path)
+    path.write_text(json.dumps({"data": [row]}, indent=2))
+
+    def no_space(fd):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(market_files.os, "fsync", no_space)
+    with pytest.raises(OSError, match="disk full"):
+        module.main(path)
+    assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file() and p != path} == snapshot

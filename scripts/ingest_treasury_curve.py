@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-import csv
-import json
-import math
+import argparse
+from decimal import Decimal, InvalidOperation
 from datetime import date
-import urllib.request
 from pathlib import Path
+
+if __package__:
+    from .market_files import json_records, publish, read_input
+else:
+    from market_files import json_records, publish, read_input
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "raw" / "treasury"
@@ -29,33 +32,37 @@ TENOR_FIELDS = {
 }
 
 
-def main():
-    RAW.mkdir(parents=True, exist_ok=True)
-    url = "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/daily_treasury_rates?sort=-record_date&page[size]=1"
-    with urllib.request.urlopen(url, timeout=30) as response:
-        payload = json.load(response)
-    (RAW / "daily_treasury_rates_latest.json").write_text(json.dumps(payload, indent=2))
-    if not payload.get("data"):
-        raise SystemExit("Treasury response contained no records")
-    record = payload["data"][0]
-    curve_date = record.get("record_date")
-    date.fromisoformat(str(curve_date))
+def parse_curve(record):
+    curve_date = date.fromisoformat(str(record.get("record_date"))).isoformat()
     points = []
     for tenor, candidates in TENOR_FIELDS.items():
         raw_value = next((record.get(key) for key in candidates if record.get(key) not in (None, "")), None)
-        if raw_value is not None:
-            if not math.isfinite(float(raw_value)):
-                raise ValueError(f"Invalid rate for {tenor}")
-            points.append({"curve_date": curve_date, "tenor": tenor, "rate": raw_value, "source": "UST_TREASURY"})
+        if raw_value is None:
+            continue
+        try:
+            value = Decimal(str(raw_value))
+        except InvalidOperation as exc:
+            raise ValueError(f"Invalid rate for {tenor}") from exc
+        if not value.is_finite():
+            raise ValueError(f"Invalid rate for {tenor}")
+        points.append({"curve_date": curve_date, "tenor": tenor, "rate": value, "source": "UST_TREASURY"})
     if not points:
-        raise SystemExit("Treasury response did not contain recognizable tenor fields; inspect raw JSON")
-    CURATED.parent.mkdir(parents=True, exist_ok=True)
-    with CURATED.open("w", newline="") as f:
-        writer = csv.DictWriter(f, lineterminator="\n", fieldnames=["curve_date", "tenor", "rate", "source"])
-        writer.writeheader()
-        writer.writerows(points)
-    print(f"wrote {CURATED}")
+        raise ValueError(f"No recognized tenor fields on {curve_date}")
+    return points
+
+
+def main(input_file: Path | None = None):
+    url = "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/daily_treasury_rates?sort=-record_date&page[size]=1"
+    raw = read_input(input_file, url)
+    curves = [parse_curve(row) for row in json_records(raw, "data")]
+    if len({curve[0]["curve_date"] for curve in curves}) != len(curves):
+        raise ValueError("Duplicate curve date")
+    points = max(curves, key=lambda curve: curve[0]["curve_date"])
+    publish(RAW / "daily_treasury_rates_latest.json", raw, CURATED, points,
+            ("curve_date", "tenor", "rate", "source"))
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Import the most recent Treasury curve")
+    parser.add_argument("--input", type=Path, help="Replay saved JSON offline")
+    main(parser.parse_args().input)

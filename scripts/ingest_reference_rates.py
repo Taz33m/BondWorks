@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-import csv
-import json
+import argparse
 import os
-import urllib.request
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+
+if __package__:
+    from .market_files import json_records, publish, read_input
+else:
+    from market_files import json_records, publish, read_input
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "raw" / "nyfed"
@@ -23,7 +26,6 @@ def parse_rate(row):
     kind = first_field(row, "type", "rate_type", "rateType")
     if not isinstance(day, str) or not isinstance(kind, str) or not kind.strip():
         raise ValueError("Missing rate date or type")
-    date.fromisoformat(day)
     try:
         value = Decimal(str(first_field(row, "percentRate", "value", "rate")))
         raw_volume = first_field(row, "volumeInBillions", "volume")
@@ -34,27 +36,23 @@ def parse_rate(row):
         raise ValueError("Invalid reference rate or volume")
     if row.get("volumeInBillions") not in (None, ""):
         volume *= 1_000_000_000
-    return {"rate_date": day, "rate_type": kind.strip(), "value": value, "volume": volume, "source": "NYFED"}
+    return {"rate_date": date.fromisoformat(day).isoformat(), "rate_type": kind.strip(), "value": value, "volume": volume, "source": "NYFED"}
 
 
-def main():
-    RAW.mkdir(parents=True, exist_ok=True)
-    url = os.getenv("NYFED_REFERENCE_RATES_URL")
-    if not url:
-        raise SystemExit("Set NYFED_REFERENCE_RATES_URL to the desired public NY Fed Markets Data API JSON endpoint")
-    with urllib.request.urlopen(url, timeout=30) as response:
-        payload = json.load(response)
-    (RAW / "reference_rates_latest.json").write_text(json.dumps(payload, indent=2))
-    rows = [parse_rate(row) for row in payload.get("refRates", payload.get("data", []))]
-    if not rows:
-        raise SystemExit("NY Fed response did not contain recognizable reference-rate rows")
-    CURATED.parent.mkdir(parents=True, exist_ok=True)
-    with CURATED.open("w", newline="") as f:
-        writer = csv.DictWriter(f, lineterminator="\n", fieldnames=["rate_date", "rate_type", "value", "volume", "source"])
-        writer.writeheader()
-        writer.writerows(rows)
-    print(f"wrote {CURATED}")
+def main(input_file: Path | None = None):
+    url = os.getenv("NYFED_REFERENCE_RATES_URL", "")
+    if input_file is None and not url:
+        raise SystemExit("Provide --input or set NYFED_REFERENCE_RATES_URL")
+    raw = read_input(input_file, url)
+    rows = [parse_rate(row) for row in json_records(raw, "refRates", "data")]
+    rows.sort(key=lambda row: (row["rate_date"], row["rate_type"]))
+    if len({(r["rate_date"], r["rate_type"]) for r in rows}) != len(rows):
+        raise ValueError("Duplicate effective date and rate type")
+    publish(RAW / "reference_rates_latest.json", raw, CURATED, rows,
+            ("rate_date", "rate_type", "value", "volume", "source"))
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Import NY Fed reference rates")
+    parser.add_argument("--input", type=Path, help="Replay saved JSON offline")
+    main(parser.parse_args().input)

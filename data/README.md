@@ -47,3 +47,17 @@ Run `python3 scripts/validate_data.py` to check the examples offline. The two de
 - OpenFIGI: no key required for low-volume use.
 - FINRA fixed-income/TRACE APIs: credentials optional and deferred for v1.
 - OpenRouter/LLM: optional, qualitative fixture generation only. The backend owns official numbers.
+
+## Replay a market snapshot
+
+From the repository root, point the importers at saved JSON to work offline.
+
+```sh
+python3 scripts/ingest_reference_rates.py --input /path/to/nyfed.json
+python3 scripts/ingest_treasury_curve.py --input /path/to/treasury.json
+python3 scripts/validate_data.py
+```
+
+Reference rates accept a `refRates` or `data` array and keep each distinct effective date and rate type. For Treasury JSON, supply a `data` array of records with a `record_date` and tenor fields such as `bc_10year`. Only the latest complete record in the input is selected. Missing tenors stay absent. Duplicate dates or malformed observations abort the import.
+
+Both commands replace the corresponding local example CSV. They stage the original input under ignored `data/raw/` and the CSV alongside its destination, then replace each file atomically with the CSV last. A failure between replacements can leave a newer raw snapshot. Replay that snapshot with `--input` to retry.
