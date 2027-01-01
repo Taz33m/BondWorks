@@ -61,6 +61,7 @@ def main() -> None:
                 ))
         # Let slower dealers respond to the final RFQ before executing the batch.
         time.sleep(6)
+        fills = {}
         wins = Counter()
         for rfq in requests:
             board = client.get_board(rfq.id)
@@ -77,6 +78,7 @@ def main() -> None:
             trade = client.execute_quote(rfq.id, best.id, idempotency_key=retry_key, expected_best_quote_id=best.id)
             retry = client.execute_quote(rfq.id, best.id, idempotency_key=retry_key, expected_best_quote_id=best.id)
             require(trade.trade_id == retry.trade_id, f"{rfq.id}: retry was not idempotent")
+            fills[rfq.id] = trade.trade_id
             raw = client.download_execution_evidence(trade.trade_id)
             record = json.loads(raw, parse_float=Decimal)
             require(record["trade_id"] == trade.trade_id and record["rfq_id"] == rfq.id, "unrelated evidence")
@@ -106,6 +108,21 @@ def main() -> None:
                     file.write(raw)
             wins[rfq.side, best.dealer] += 1
 
+        # Walk past both legacy list limits, even with earlier trades in the database.
+        pending_requests, pending_trades = set(fills), set(fills)
+        for request in client.iter_rfqs(page_size=11):
+            if request.id in pending_requests:
+                require(request.status == "EXECUTED", "history contains an unfilled request")
+                pending_requests.remove(request.id)
+            if not pending_requests:
+                break
+        for entry in client.iter_trades(page_size=13):
+            if entry.rfq_id in pending_trades:
+                require(fills[entry.rfq_id] == entry.id, "trade history differs from the execution")
+                pending_trades.remove(entry.rfq_id)
+            if not pending_trades:
+                break
+        require(not pending_requests and not pending_trades, "history omitted a request or trade")
         print(f"Verified {len(requests)} trades, retries, execution snapshots and replays")
         print("Dealer  BUY  SELL")
         for dealer in sorted(d.code for d in dealers):

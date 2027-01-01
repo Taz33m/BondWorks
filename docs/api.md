@@ -65,6 +65,8 @@ GET /api/rfqs/page?search=SELL&limit=25
 
 Search matches a literal substring without regard to case. It covers RFQ ID, bond code, ticker, issuer and side. Trades also support trade ID, dealer code and dealer name. Results sort newest first by creation or execution time, then UUID descending. Newer arrivals appear when you reload the first page. Request status and prices reflect the time of each read.
 
+In Python, `client.iter_rfqs(search="SELL")` and `client.iter_trades(search="JPM")` load more pages as needed. Each iterator accepts an optional `page_size` and checks descending order across page boundaries. Use `entry.id` for the trade ID and `entry.rfq_id` for its replay.
+
 ### Live board
 
 `GET /api/rfqs/{id}/board` returns the RFQ fields, invited `dealers`, ordered `quotes` and the database timestamp `as_of`. The server reads all three datasets from one repeatable-read snapshot and evaluates deadlines at the same instant. A missing RFQ returns HTTP 404. Use this endpoint after a notification or reconnect. Each execution still checks the current state under the RFQ lock.

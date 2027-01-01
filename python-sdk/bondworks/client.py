@@ -6,14 +6,14 @@ import time
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Iterable, Iterator
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 
 from .exceptions import BondWorksApiError
 from .models import (
     AuditEvent, Bond, Dealer, ExecutionReport, LiveBoard, MarketContext, MarketPrint,
-    Quote, QuoteList, Recommendation, Replay, Rfq, TapePreview, Trade,
+    Quote, QuoteList, Recommendation, Replay, Rfq, RfqSummary, TapePreview, Trade, TradeSummary,
 )
 
 
@@ -165,6 +165,37 @@ class Client:
 
     def get_replay(self, rfq_id: str) -> Replay:
         return Replay.model_validate(self._request("GET", f"/api/event-replay/rfqs/{rfq_id}"))
+
+    def iter_rfqs(self, *, search: str = "", page_size: int = 20) -> Iterator[RfqSummary]:
+        """Search all requests in descending creation order, fetching pages on demand."""
+        for item in self._history("rfqs", "created_at", search, page_size):
+            yield RfqSummary.model_validate(item)
+
+    def iter_trades(self, *, search: str = "", page_size: int = 50) -> Iterator[TradeSummary]:
+        """Search executed trades in descending execution order."""
+        for item in self._history("trades", "executed_at", search, page_size):
+            yield TradeSummary.model_validate(item)
+
+    def _history(self, resource: str, timestamp: str, search: str, page_size: int) -> Iterator[dict]:
+        if type(page_size) is not int or not 1 <= page_size <= 100:
+            raise ValueError("page_size must be an integer between 1 and 100")
+        params = {"search": search, "limit": page_size}
+        previous = None
+        while True:
+            page = self._request("GET", f"/api/{resource}/page", params=dict(params))
+            items, cursor = page["items"], page["next_before"]
+            if cursor is not None and (not items or items[-1]["id"] != cursor):
+                raise ValueError("History cursor did not match the last record")
+            for item in items:
+                instant = datetime.fromisoformat(item[timestamp].replace("Z", "+00:00"))
+                key = (instant, UUID(item["id"]))
+                if previous is not None and key >= previous:
+                    raise ValueError("History is out of order or contains duplicates")
+                previous = key
+                yield item
+            if cursor is None:
+                return
+            params["before"] = cursor
 
     def iter_audit_events(
         self, *, search: str = "", event_type: str = "ALL_EVENTS", page_size: int = 100

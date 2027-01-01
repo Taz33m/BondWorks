@@ -263,3 +263,24 @@ class MarketContext(BaseModel):
             if rate.rate_type.upper() == rate_type.upper():
                 return self.as_of - rate.rate_date
         return None
+
+
+class RfqSummary(Rfq):
+    ticker: str
+    created_at: AwareDatetime
+    best_price: Decimal | None = None
+
+
+class TradeSummary(BaseModel):
+    id: str
+    rfq_id: str
+    executed_at: AwareDatetime
+    bond_code: str
+    ticker: str
+    dealer: str
+    side: str
+    quantity: Decimal
+    execution_price: Decimal
+    execution_yield: Decimal | None = None
+    slippage_bps: Decimal | None = None
+    selected_quote_rank: int | None = None
