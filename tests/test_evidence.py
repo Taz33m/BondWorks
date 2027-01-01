@@ -95,3 +95,42 @@ def test_observed_latency_is_independent_of_simulated_delay():
     record["quotes"][0]["observed_latency_ms"] = 286
     with pytest.raises(RuntimeError, match="observed latency"):
         verify_snapshot(record)
+
+
+def tape_snapshot():
+    record = snapshot()
+    sample = dict(bond_id="bond", source="SIM_MODEL", side="SELL", created_at="2027-01-01T11:59:59Z")
+    record.update(schema_version=2, bond_id="bond", tape_prints=[
+        dict(sample, id="p2", printed_at="2027-01-01T11:59:55Z", quantity=3, price=101),
+        dict(sample, id="p1", printed_at="2027-01-01T11:30:01Z", quantity=1, price=97),
+    ])
+    record["analytics"].update(tape_window="LAST_30_MINUTES", tape_print_count=2, tape_quantity=4,
+                               last_print_at="2027-01-01T11:59:55Z", recent_print_price=101,
+                               tape_vwap=100, execution_vs_tape_bps=-1)
+    return record
+
+
+def test_benchmark_uses_face_weighting_and_accepts_empty_and_fallback_samples():
+    record = tape_snapshot()
+    verify_snapshot(record)
+    for i, row in enumerate(record["tape_prints"]):
+        row["printed_at"] = f"2027-01-01T11:2{9-i}:00Z"
+    record["analytics"].update(tape_window="LAST_10_PRINTS", last_print_at="2027-01-01T11:29:00Z")
+    verify_snapshot(record)
+    record["tape_prints"] = []
+    record["analytics"].update(tape_window="NO_PRINTS", tape_print_count=0, tape_quantity=0,
+                               last_print_at=None, recent_print_price=None, tape_vwap=None, execution_vs_tape_bps=None)
+    verify_snapshot(record)
+
+
+@pytest.mark.parametrize("change, reason", [
+    ({"price": 103}, "tape_vwap"), ({"quantity": 5}, "tape_quantity"),
+    ({"printed_at": "2027-01-01T11:30:00Z"}, "mixed tape windows"),
+    ({"created_at": "2027-01-01T12:00:02Z"}, "unavailable"),
+    ({"id": "p2"}, "duplicate print"), ({"bond_id": "other"}, "unrelated bond"),
+])
+def test_inconsistent_tape_inputs_are_detected(change, reason):
+    record = tape_snapshot()
+    record["tape_prints"][1].update(change)
+    with pytest.raises(RuntimeError, match=reason):
+        verify_snapshot(record)

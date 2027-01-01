@@ -162,7 +162,7 @@ public class ExecutionService {
     auditService.record("TRADE_CREATED", "TRADE", tradeId, user.id(), Map.of(
         "rfq_id", rfqId, "quote_id", quoteId, "dealer_id", selected.get("dealer_id")));
     outboxService.enqueue("trade.executed", tradeId, Map.of("trade_id", tradeId, "rfq_id", rfqId, "quote_id", quoteId));
-    Map<String, Object> analytics = analyticsService.generate(tradeId, rankedQuotes, rank);
+    var analytics = analyticsService.generate(tradeId, rankedQuotes, rank);
     evidence.capture(tradeId, rankedQuotes, analytics);
     AfterCommit.run(() -> messagingService.status(rfqId, Map.of("event_type", "QUOTE_EXECUTED", "rfq_id", rfqId, "quote_id", quoteId, "trade_id", tradeId, "status", "EXECUTED")));
 
@@ -175,7 +175,7 @@ public class ExecutionService {
     response.put("dealer_id", selected.get("dealer_id"));
     response.put("dealer", selected.get("dealer"));
     response.put("selected_quote_rank", rank);
-    response.put("analytics", analytics);
+    response.put("analytics", analytics.metrics());
     return response;
   }
 

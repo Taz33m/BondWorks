@@ -1,8 +1,11 @@
 package com.bondworks;
 
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import java.sql.Timestamp;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -35,5 +38,32 @@ class MarketTapeTest extends PostgresWorkflow {
       }
     }
     assertThat(modeled).isEqualTo(22);
+  }
+
+  @Test
+  void reportFreezesTheExactTapeAndSurvivesLaterCorrections() throws Exception {
+    var rfq = openRfq("TX-2033", "BUY", List.of("CITI"));
+    await().atMost(10, SECONDS).until(() -> quotes(rfq).size() == 1);
+    var response = execute(rfq, quotes(rfq).getFirst(), "tape");
+    String trade = json.readTree(response.getContentAsString()).get("trade_id").asText();
+    String path = "/api/trades/" + trade + "/evidence";
+    var report = read(path);
+    assertThat(report.get("schema_version").asInt()).isEqualTo(2);
+    var prints = report.get("tape_prints");
+    assertThat(prints.size()).isPositive().isEqualTo(report.at("/analytics/tape_print_count").asInt());
+    assertThat(prints.at("/0/bond_id")).isEqualTo(report.get("bond_id"));
+    assertThat(prints.at("/0/price")).isEqualTo(report.at("/analytics/recent_print_price"));
+    assertThat(prints.at("/0/source").asText()).isEqualTo("SIM_MODEL");
+    transactions.executeWithoutResult(tx -> {
+      tx.setRollbackOnly();
+      UUID id = UUID.fromString(prints.at("/0/id").asText());
+      assertThat(jdbc.update("UPDATE market_prints SET price=1 WHERE id=?", id)).isOne();
+      try {
+        assertThat(read(path)).isEqualTo(report);
+        assertThat(read("/api/trades/" + trade).path("evidence")).isEqualTo(report);
+      } catch (Exception ex) {
+        throw new AssertionError(ex);
+      }
+    });
   }
 }

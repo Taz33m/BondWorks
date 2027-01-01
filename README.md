@@ -174,7 +174,7 @@ After downloading a report from the workstation, use Python 3.10+ with no extra 
 python3 scripts/verify_evidence.py path/to/bondworks-trade.json
 ```
 
-The verifier recomputes quote priority, eligibility, missed savings, cover, price dispersion and slippage using decimal arithmetic. It checks every supplied file and exits with a failure code if any check fails. It can confirm internal consistency only. It cannot establish who created the file or whether a quote was omitted.
+The verifier recomputes quote priority, eligibility, missed savings, cover, price dispersion and slippage using decimal arithmetic. For version 2 reports it also checks each simulated print and recomputes the volume-weighted average price (VWAP) and the execution cost against it. It checks every supplied file and exits with a failure code if any check fails. It can confirm internal consistency only. It cannot establish who created the file or whether a quote was omitted.
 
 ## Reproduce the 50-trade check
 

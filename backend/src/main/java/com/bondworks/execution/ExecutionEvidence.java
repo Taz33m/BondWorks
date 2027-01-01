@@ -1,5 +1,6 @@
 package com.bondworks.execution;
 
+import com.bondworks.analytics.AnalyticsService;
 import com.bondworks.common.ApiException;
 import com.bondworks.common.Numbers;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -26,9 +27,9 @@ public class ExecutionEvidence {
   }
 
   /** The exact list used by the execution engine, frozen before releasing its RFQ lock. */
-  public void capture(UUID tradeId, List<Map<String, Object>> ranked, Map<String, Object> analytics) {
+  public void capture(UUID tradeId, List<Map<String, Object>> ranked, AnalyticsService.Result result) {
     var document = jdbc.queryForMap("""
-        SELECT 1 AS schema_version, true AS simulated, t.id AS trade_id, t.rfq_id, t.side, t.quantity,
+        SELECT 2 AS schema_version, true AS simulated, t.id AS trade_id, t.rfq_id, t.bond_id, t.side, t.quantity,
                t.quote_id AS selected_quote_id, t.execution_price, t.executed_at, t.settlement_date,
                r.created_at AS requested_at, r.expires_at, b.code AS bond_code, b.mid_price,
                b.mid_yield, d.code AS dealer, u.name AS trader, x.reason_code, x.reason_text,
@@ -56,7 +57,13 @@ public class ExecutionEvidence {
       document.put(field, ((Timestamp) document.get(field)).toInstant());
     }
     document.put("quotes", quotes);
-    document.put("analytics", analytics);
+    // These are the observations aggregated by the same SQL statement that priced the benchmark.
+    document.put("tape_prints", result.tape().prints());
+    var metrics = new java.util.LinkedHashMap<>(result.metrics());
+    if (result.tape().latestAt() != null) {
+      metrics.put("last_print_at", result.tape().latestAt().toInstant());
+    }
+    document.put("analytics", metrics);
     try {
       jdbc.update("INSERT INTO execution_evidence (trade_id, document) VALUES (?, ?::jsonb)",
           tradeId, json.writeValueAsString(document));

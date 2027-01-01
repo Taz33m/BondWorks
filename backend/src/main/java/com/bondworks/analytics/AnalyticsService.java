@@ -27,7 +27,9 @@ public class AnalyticsService {
     this.auditService = auditService;
   }
 
-  public Map<String, Object> generate(UUID tradeId, List<Map<String, Object>> rankedQuotes, int selectedRank) {
+  public record Result(Map<String, Object> metrics, MarketDataService.Tape tape) {}
+
+  public Result generate(UUID tradeId, List<Map<String, Object>> rankedQuotes, int selectedRank) {
     Map<String, Object> trade = jdbc.queryForList("""
         SELECT t.id AS trade_id, t.rfq_id, t.quote_id, t.bond_id, t.dealer_id, t.user_id, t.side,
                t.quantity, t.execution_price, t.execution_yield, t.executed_at,
@@ -120,7 +122,7 @@ public class AnalyticsService {
         "competition_status", competitionStatus,
         "cover_price", coverPrice == null ? "N/A" : coverPrice,
         "tape_vwap", tapeVwap == null ? "N/A" : tapeVwap));
-    return getForTrade(tradeId);
+    return new Result(getForTrade(tradeId), tape);
   }
 
   public Map<String, Object> getForTrade(UUID tradeId) {

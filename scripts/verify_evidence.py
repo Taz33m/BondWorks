@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
 from pathlib import Path
 
@@ -38,7 +38,7 @@ def verify_snapshot(record: dict) -> None:
 
 
 def _verify(record: dict) -> None:
-    require(record["schema_version"] == 1 and record["simulated"] is True, "unsupported evidence format")
+    require(type(record["schema_version"]) is int and record["schema_version"] in (1, 2) and record["simulated"] is True, "unsupported evidence format")
     require(record["side"] in {"BUY", "SELL"}, "invalid side")
     direction = 1 if record["side"] == "BUY" else -1
     quotes = record["quotes"]
@@ -101,11 +101,51 @@ def _verify(record: dict) -> None:
         "cover_distance_bps": bps(abs(fill - cover_price)) if cover else None,
         "price_improvement_vs_cover_usd": dollars(max(0, direction * (cover_price - fill))) if cover else None,
     }
+    if record["schema_version"] == 2:
+        expected.update(tape_metrics(record, at, fill, direction))
     for field, value in expected.items():
         actual = stats[field]
         if isinstance(value, Decimal):
             actual = amount(actual)
+        elif isinstance(value, datetime):
+            actual = instant(actual)
         require(actual == value, f"unexpected {field} (expected {value}, got {actual})")
+
+
+def tape_metrics(record: dict, at: datetime, fill: Decimal, direction: int) -> dict:
+    """Reproduce the selected tape window and the simulator's decimal rounding policy."""
+    rows = record["tape_prints"]
+    require(isinstance(rows, list), "invalid tape sample")
+    if not rows:
+        return dict(tape_window="NO_PRINTS", tape_print_count=0, tape_quantity=Decimal(0),
+                    last_print_at=None, recent_print_price=None, tape_vwap=None, execution_vs_tape_bps=None)
+
+    cutoff = at - timedelta(minutes=30)
+    latest = instant(rows[0]["printed_at"])
+    recent = latest >= cutoff
+    require(recent or len(rows) <= 10, "too many fallback prints")
+    require(len({row["id"] for row in rows}) == len(rows), "duplicate print")
+    order = []
+    volume = Decimal(0)
+    notional = Decimal(0)
+    for row in rows:
+        printed = instant(row["printed_at"])
+        require(printed <= at and instant(row["created_at"]) <= at, "print unavailable at execution")
+        require((printed >= cutoff) == recent, "mixed tape windows")
+        require(row["bond_id"] == record["bond_id"], "unrelated bond print")
+        require(bool(row["source"].strip()) and row["side"] in {"BUY", "SELL"}, "invalid print details")
+        order.append((printed, row["id"]))
+        price, quantity = amount(row["price"]), amount(row["quantity"])
+        require(price > 0 and quantity > 0, "invalid print price or volume")
+        volume += quantity
+        notional += price * quantity
+    require(order == sorted(order, reverse=True), "unexpected tape order")
+    vwap = (notional / volume).quantize(Decimal("1e-10"), rounding=ROUND_HALF_UP)
+    cost = (direction * (fill - vwap) * 10000 / vwap).quantize(Decimal("1e-6"), rounding=ROUND_HALF_UP)
+    return dict(tape_window="LAST_30_MINUTES" if recent else "LAST_10_PRINTS",
+                tape_print_count=len(rows), tape_quantity=volume, last_print_at=latest,
+                recent_print_price=amount(rows[0]["price"]), tape_vwap=vwap.quantize(Decimal("1e-6"), rounding=ROUND_HALF_UP),
+                execution_vs_tape_bps=cost)
 
 
 def main() -> int:

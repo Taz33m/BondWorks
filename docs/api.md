@@ -90,7 +90,9 @@ To require the best quote you reviewed, pass its UUID as `expected_best_quote_id
 
 `GET /api/trades/{id}` includes the stored `evidence` object or `null` for historical trades without a snapshot. `GET /api/trades/{id}/evidence` downloads that object as JSON. The download returns HTTP 404 with `SNAPSHOT_UNAVAILABLE` when an older trade has no capture.
 
-Schema version 1 includes the trade and RFQ IDs, side, quantity, price, selected quote ID, execution time, simulated mid, invitation count, any rationale, and analytics. The `quotes` array contains only executable prices in rank order. Each row includes the quote ID, dealer, spread, model latency, observed response time on newer reports, receipt and expiry timestamps, and cost above the best price. All prices are per $100 of face value. The opportunity cost is the absolute price difference multiplied by quantity and divided by 100, rounded to cents.
+All versions include the trade and RFQ IDs, side, quantity, price, selected quote ID, execution time, simulated mid, invitation count, any rationale, and analytics. The `quotes` array contains only executable prices in rank order. Each row includes the quote ID, dealer, spread, model latency, observed response time on newer reports, receipt and expiry timestamps, and cost above the best price. All prices are per $100 of face value. The opportunity cost is the absolute price difference multiplied by quantity and divided by 100, rounded to cents.
+
+Schema version 2 adds `bond_id` and `tape_prints`. These are the exact rows used to calculate the tape VWAP, newest first. Each carries its source, price, quantity, side, bond ID, print timestamp and database creation timestamp. Empty samples use `[]` with null benchmark prices. The verifier checks the window, time eligibility, sample size, volume, VWAP and signed execution cost. Reports from version 1 still verify without a tape sample. Their original bytes are unchanged.
 
 ## Market Context
 

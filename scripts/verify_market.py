@@ -60,6 +60,7 @@ def main() -> None:
             raw = client.download_execution_evidence(trade.trade_id)
             record = json.loads(raw, parse_float=Decimal)
             require(record["trade_id"] == trade.trade_id and record["rfq_id"] == rfq.id, "unrelated evidence")
+            require(record["schema_version"] == 2, "expected a tape-backed report")
             verify_snapshot(record)
             metrics = record["analytics"]
             require(metrics["tape_print_count"] > 0 and metrics["tape_vwap"] > 0,
