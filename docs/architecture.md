@@ -31,6 +31,8 @@ The simulator locks the RFQ, checks that it is open for quotes, and writes the q
 
 `ExecutionService` locks the RFQ and chosen quote, checks eligibility, and records the trade, any required rationale, and analytics. PostgreSQL enforces one trade per RFQ and stores idempotency responses. Redis caches RFQ status, quotes, and responses. PostgreSQL remains authoritative for execution and retries.
 
+The 24-hour response window starts when execution finishes. Each minute the retention worker removes up to 500 expired, completed response keys. It skips locked rows and leaves trades, audit events and execution evidence intact. Once a key has expired, retrying an already filled RFQ still returns a conflict because the RFQ is closed.
+
 Cancellation, quote creation, execution, and expiry all lock the RFQ first. The expiry worker skips busy requests and retries on its next pass. The read endpoints check deadlines before the worker persists the final expiry events. Replay keeps refreshing while `expiry_pending` is true.
 
 ## Event publication and replay

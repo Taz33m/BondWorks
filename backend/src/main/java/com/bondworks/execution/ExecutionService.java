@@ -85,7 +85,8 @@ public class ExecutionService {
     try {
       jdbc.update("""
           UPDATE idempotency_keys
-          SET response_body = ?::jsonb, http_status = 200, status = 'COMPLETED'
+          SET response_body = ?::jsonb, http_status = 200, status = 'COMPLETED',
+              expires_at = statement_timestamp() + interval '24 hours'
           WHERE user_id = ? AND endpoint = ? AND idempotency_key = ?
           """, objectMapper.writeValueAsString(body), user.id(), endpoint, idempotencyKey);
     } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
