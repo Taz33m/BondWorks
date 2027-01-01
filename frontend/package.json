@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:rune": "bash rune/build.sh",
     "preview": "vite preview",
     "test": "vitest run src",
     "test:e2e": "playwright test"

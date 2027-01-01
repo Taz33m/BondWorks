@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 
-export function Metric({ label, value, color }: { label: string; value: ReactNode; color?: 'blue' | 'green' | 'orange' }) {
+export function Metric({ label, value, color, icon }: { icon?: ReactNode; label: string; value: ReactNode; color?: 'blue' | 'green' | 'orange' }) {
   return (
     <div className="metric">
-      <span className="label">{label}</span>
+      <span className="label">{icon}{label}</span>
       <span className={`metric-value ${color ?? ''}`}>{value}</span>
     </div>
   );

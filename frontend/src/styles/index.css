@@ -1,22 +1,23 @@
 :root {
   color-scheme: dark;
-  --surface: #0b1017;
-  --surface-lowest: #111921;
-  --surface-low: #131d28;
-  --surface-panel: #121b25;
-  --surface-high: #222832;
-  --surface-higher: #2c333d;
-  --border: #263445;
-  --border-strong: #3b4652;
-  --text: #e6eef9;
-  --muted: #a0afc1;
-  --muted-2: #8b9caf;
-  --blue: #82b7ff;
-  --blue-soft: #9bc7ff;
-  --green: #59dfb7;
+  --surface: #0f1114;
+  --surface-lowest: #15181c;
+  --surface-low: #191c21;
+  --surface-panel: #16191d;
+  --surface-high: #20242a;
+  --surface-higher: #2b3037;
+  --border: #2a2e35;
+  --border-strong: #393f49;
+  --text: #edf0f3;
+  --muted: #abb3be;
+  --muted-2: #939dab;
+  --blue: #89b5fc;
+  --blue-soft: #a6c9fa;
+  --accent: #70e3c0;
+  --green: #67e3c0;
   --green-soft: rgba(111, 167, 130, 0.12);
-  --red: #ff968b;
-  --orange: #f2be77;
+  --red: #ff9188;
+  --orange: #f2bf77;
 }
 
 * {
@@ -71,7 +72,7 @@ button {
   width: 28px;
   height: 28px;
   border: 1px solid var(--border);
-  background: #131d28;
+  background: var(--surface-low);
   color: var(--muted);
   display: grid;
   place-items: center;
@@ -88,9 +89,9 @@ button {
   flex-direction: column;
   gap: 16px;
   width: min(100%, 1600px);
-  padding: 24px clamp(16px, 3.2vw, 56px);
+  padding: 28px clamp(18px, 2.4vw, 42px) 18px;
   margin: 0 auto;
-  min-height: calc(100dvh - 64px);
+  min-height: 100dvh;
 }
 
 .panel {
@@ -105,7 +106,7 @@ button {
 
 .panel-header {
   min-height: 48px;
-  background: #131d28;
+  background: var(--surface-low);
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
@@ -175,7 +176,7 @@ button {
   padding: 0 12px;
   text-align: left;
   color: var(--muted);
-  background: #131d28;
+  background: var(--surface-low);
   border-bottom: 1px solid var(--border);
   font: 700 11px/1 "Public Sans Variable", Inter, system-ui, sans-serif;
   letter-spacing: 0.05em;
@@ -188,7 +189,7 @@ button {
 .table td {
   height: 38px;
   padding: 0 12px;
-  border-bottom: 1px solid #23303d;
+  border-bottom: 1px solid var(--border);
   font-size: 13px;
 }
 
@@ -210,7 +211,7 @@ button {
   height: 22px;
   padding: 0 8px;
   border: 1px solid var(--border-strong);
-  background: #161d25;
+  background: #1e2936;
   color: var(--blue-soft);
   font: 700 10px/1 "JetBrains Mono Variable", monospace;
   text-transform: uppercase;
@@ -236,13 +237,13 @@ button {
 
 .badge.muted {
   color: var(--muted-2);
-  background: #131d28;
+  background: var(--surface-low);
 }
 
 .action {
   border: 1px solid var(--border-strong);
   color: var(--text);
-  background: #171e27;
+  background: var(--surface-high);
   height: 34px;
   display: inline-flex;
   align-items: center;
@@ -255,9 +256,9 @@ button {
 }
 
 .action.primary {
-  background: var(--blue);
-  color: #09182f;
-  border-color: var(--blue);
+  background: var(--accent);
+  color: #08291e;
+  border-color: var(--accent);
 }
 
 .action.green {
@@ -276,7 +277,7 @@ button {
   height: 40px;
   width: 100%;
   color: var(--text);
-  background: #0b0f14;
+  background: #101216;
   border: 1px solid var(--border);
   padding: 0 14px;
   outline: none;
@@ -297,8 +298,8 @@ button {
 .side-toggle button {
   border: 0;
   color: var(--muted-2);
-  background: #131d28;
-  font-weight: 900;
+  background: var(--surface-low);
+  font-weight: 670;
 }
 
 .side-toggle button.active.buy {
@@ -313,7 +314,7 @@ button {
 
 .footer-tape {
   min-height: 36px;
-  background: #131d28;
+  background: var(--surface-low);
   border: 1px solid var(--border);
   display: flex;
   align-items: center;

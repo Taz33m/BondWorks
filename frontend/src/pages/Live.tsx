@@ -8,6 +8,11 @@ import { bps, money, ms, pct, px } from '../lib/format';
 import { useLiveRfq } from '../lib/useLiveRfq';
 import { Loading, Metric, RequestError, statusTone, shortId } from '../shared';
 
+// The same indicative comparison is shown on the board and again before confirmation.
+function costAboveBest(quote: AnyRecord, best: AnyRecord) {
+  return Math.abs(quote.price - best.price) * quote.quantity / 100;
+}
+
 const rationaleReasons = [
   ['FASTER_RESPONSE', 'Faster response'],
   ['RELATIONSHIP_COVERAGE', 'Relationship / coverage'],
@@ -78,6 +83,7 @@ export function LiveRfq() {
   const ticket = rfq.data!;
   const disabled = busy || rfq.isError;
   const remaining = Math.max(0, Date.parse(ticket.expires_at) - now);
+  const worstCost = best ? costAboveBest(active[active.length - 1], best) : 0;
   const sorted = [...active, ...rows.filter(row => row.status !== 'ACTIVE')];
   return <>
     <section className="panel instrument">
@@ -107,21 +113,27 @@ export function LiveRfq() {
       <div className="panel-header"><h2>Dealer quotes</h2><span className="label">{responseRate}</span></div>
       <div className="scroll-table"><table className="table board">
         <thead><tr><th>Dealer</th><th>Status</th>
-          {['Price','Yield','Spread','Response','Expires','Action'].map(h => <th key={h} className="right">{h}</th>)}
+          {['Price','Yield','Spread','Response','Expires','Est. cost vs best','Action'].map(h => <th key={h} className="right">{h}</th>)}
         </tr></thead>
         <tbody>{sorted.map(row => {
           const leading = row.id != null && row.id === best?.id;
           const canTrade = row.status === 'ACTIVE';
+          const cost = canTrade && best ? costAboveBest(row, best) : null;
           return <tr key={row.dealer} className={leading ? 'best' : canTrade || row.status === 'EXECUTED' ? '' : 'faded'}>
             <td><b>{row.dealer}</b></td>
             <td title={row.quote_reason}><span className={'badge ' + (leading || row.status === 'EXECUTED' ? 'green' : canTrade ? '' : 'muted')}>{leading ? 'BEST' : row.status}</span></td>
-            <td className="right mono">{row.price != null ? Number(row.price).toFixed(6) : '—'}</td>
-            <td className="right mono">{pct(row.yield_value)}</td>
-            <td className="right mono">{bps(row.spread_bps)}</td>
-            <td className="right mono" title={row.id ? 'Model delay ' + ms(row.latency_ms) : undefined}>
+            <td data-label="Price" className="right mono">{row.price != null ? Number(row.price).toFixed(6) : '—'}</td>
+            <td data-label="Yield" className="right mono">{pct(row.yield_value)}</td>
+            <td data-label="Spread" className="right mono">{bps(row.spread_bps)}</td>
+            <td data-label="Response" className="right mono" title={row.id ? 'Model delay ' + ms(row.latency_ms) : undefined}>
               {ms(row.observed_latency_ms)}
             </td>
-            <td className="right mono">{canTrade ? countdown(row.expires_at, now) : '—'}</td>
+            <td data-label="Expires" className="right mono">{canTrade ? countdown(row.expires_at, now) : '—'}</td>
+            <td data-label="Cost vs best" className="right mono">
+              {cost == null ? '—' : <div className="cost">
+                <i style={{ width: (worstCost ? 100 * cost / worstCost : 0) + '%' }} />{money(cost)}
+              </div>}
+            </td>
             <td className="right">{canTrade ? <button className={'action ' + (leading ? 'green' : '')}
               disabled={disabled} aria-label={'Execute ' + row.dealer}
               onClick={() => leading ? executeQuote(row) : setTargetId(row.id)}>Execute</button> : '—'}</td>
@@ -156,7 +168,7 @@ function RationaleModal({ quote, best, busy, onClose, onSubmit }: RationaleProps
   }, []);
   const changed = best.id !== confirmedBest;
   const needsDetail = reason === 'OTHER';
-  const cost = Math.abs(quote.price - best.price) * quote.quantity / 100;
+  const cost = costAboveBest(quote, best);
   return <dialog className="modal" ref={ref} onCancel={onClose} aria-labelledby="reason-title">
     <div className="panel-header"><h2 id="reason-title">Execution rationale</h2></div>
     <div className="decision">

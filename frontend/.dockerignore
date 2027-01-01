@@ -1,4 +1,5 @@
 node_modules
+rune/target
 dist
 *.tsbuildinfo
 .env*

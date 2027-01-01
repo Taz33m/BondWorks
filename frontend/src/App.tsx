@@ -1,8 +1,10 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { Activity, ArrowRight, BriefcaseBusiness, FileText, History, LayoutGrid, ListTree, LogOut, Plus, Shuffle, TimerReset } from 'lucide-react';
+import { Activity, ArrowRight, Landmark, ShieldCheck, UserRound, BriefcaseBusiness, FileText, History, LayoutGrid, ListTree, LogOut, Plus, Shuffle, TimerReset } from 'lucide-react';
 import { api, clearToken, setToken, token } from './lib/api';
+import { Jump } from './Jump';
+import { RuneGraphic } from './RuneGraphic';
 import { Dashboard } from './pages/Dashboard';
 import { AuditLog, Docs, EventReplay, RfqBlotter, Trades } from './pages/History';
 import { NewRfq } from './pages/Ticket';
@@ -47,7 +49,7 @@ function Brand() {
 }
 
 function Shell({ onLogout }: { onLogout: () => void }) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const user = useQuery({ queryKey: ['current-user'], queryFn: api.currentUser });
   const active = navigation.find(([path]) => pathname.startsWith(path))?.[0] ?? '/rfqs';
   const title = pathname === '/rfq/new' ? 'New RFQ' : pathname.startsWith('/rfq/') ? 'Quote board'
@@ -58,17 +60,19 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     }[active]);
   useEffect(() => { document.title = title + ' · BondWorks'; }, [title]);
   return <div className="desk">
-    <header className="mast">
+    <aside className="mast">
       <Link to="/dashboard"><Brand /></Link>
+      <Jump navigation={navigation} />
       <nav aria-label="Workstation">{navigation.map(([path, label, Icon]) =>
-        <Link key={path} to={path} aria-current={path === active ? 'page' : undefined}>
-          <Icon size={16} />{label}
+        <Link key={path} to={path} title={label} aria-label={label} aria-current={path === active ? 'page' : undefined}>
+          <Icon size={17} strokeWidth={1.8} /><span>{label}</span>
         </Link>)}</nav>
-      <div className="account"><span>{user.data?.name ?? 'Demo session'}</span>
+      <div className="account"><i aria-hidden="true"><UserRound size={16} /></i>
+        <span>{user.data?.name ?? 'Demo session'}</span>
         <button className="icon-action" aria-label="Log out" title="Log out" onClick={onLogout}><LogOut size={16} /></button>
       </div>
-    </header>
-    <main className="page" key={pathname}>
+    </aside>
+    <main className="page" key={pathname + search}>
       <div className="page-title">
         <h1>{title}</h1><span className="environment"><i /> Simulator</span>
         {pathname !== '/rfq/new' && <Link className="action primary" to="/rfq/new"><Plus size={16} />New RFQ</Link>}
@@ -101,23 +105,27 @@ function Login({ onLogin }: { onLogin: (next: string) => void }) {
     mutationFn: (email: string) => api.demoLogin(email),
     onSuccess: data => { setToken(data.token); onLogin(data.token); navigate('/dashboard', { replace: true }); }
   });
+  const roles = [
+    { label: 'Trader', Icon: UserRound }, { label: 'Dealer', Icon: Landmark }, { label: 'Admin', Icon: ShieldCheck }
+  ];
   return <main className="entry">
     <div className="entry-card">
       <div className="entry-intro"><Brand />
-        <h1>Fixed income<br />trading desk</h1>
-        <p>Invite dealers, compare bids and offers, and review the cost of each execution.</p>
-        <svg viewBox="0 0 440 140" aria-hidden="true">
-          {Array.from({ length: 38 }, (_, i) => <path key={i} d={`M0 ${134-i*1.8} C120 ${140-i*3}, 180 ${6+i*3}, 273 ${74-i*.85} S390 ${102-i*3}, 440 ${4+i*2}`} fill="none" stroke={i % 6 === 0 ? '#64dabc' : '#70a4ef'} opacity={0.28+i/80} />)}
-        </svg>
+        <div className="intro-copy">
+          <h1>Fixed income<br />trading desk<span>.</span></h1>
+          <p>Compare dealer quotes, execute a simulated trade and trace the cost of your decision.</p>
+        </div>
+        <RuneGraphic />
       </div>
-      <section><span className="environment"><i /> Local simulator</span>
-        <h2>Choose a demo session</h2>
-        {['Trader', 'Dealer', 'Admin'].map((label, i) => (
+      <section>
+        <span className="environment"><i /> Local simulator</span>
+        <h2>Choose a session</h2>
+        {roles.map(({ label, Icon }, i) => (
           <button key={label} className={'action ' + (i === 0 ? 'primary' : '')}
             disabled={login.isPending} onClick={() => login.mutate(label.toLowerCase() + '@demo.com')}>
-            Continue as {label}<ArrowRight size={17} />
+            <Icon size={17} />Continue as {label}<ArrowRight size={17} />
           </button>))}
-        <p>All three sessions use simulated liquidity and share the same desk history. No live orders are sent.</p>
+        <p>All sessions share the same desk history. No live orders are sent.</p>
         {login.error && <div className="login-error" role="alert">{login.error.message}</div>}
       </section>
     </div>

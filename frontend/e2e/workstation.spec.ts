@@ -18,6 +18,7 @@ test('compare live quotes, explain a non-best fill, export evidence and trace it
   await expect(page.getByText('US Treasury curve')).toBeVisible();
   await expect(page.getByText('SOFR', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Request UST-10Y-2036' })).toBeVisible();
+  await expect(page.locator('canvas.plot-ink')).toHaveAttribute('data-rune', 'ready');
   await capture(page, '00-overview');
   await page.getByRole('link', { name: 'Request UST-10Y-2036' }).click();
   await expect(page.getByRole('checkbox', { name: /^Include/ })).toHaveCount(7);
@@ -35,6 +36,7 @@ test('compare live quotes, explain a non-best fill, export evidence and trace it
   await expect(page.getByRole('button', { name: 'Execute BOFA' })).toBeVisible();
   const rfq = page.url().split('/').pop()!;
   await expect(page.getByRole('row').filter({ hasText: 'CITI' })).toContainText('101.182641');
+  await expect(page.getByRole('row').filter({ hasText: 'JPM' })).toContainText('$1,061.85');
   await capture(page, '02-live-rfq-blotter');
   await page.getByRole('button', { name: 'Execute JPM' }).click();
   const dialog = page.getByRole('dialog');
@@ -105,6 +107,12 @@ test('compare live quotes, explain a non-best fill, export evidence and trace it
 
 test('validate a small-screen order, preserve cents and cancel the sell RFQ', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('canvas.plot-ink')).toHaveAttribute('data-rune', 'ready');
+  await expect(page.getByRole('button', { name: 'Treasury', exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('link', { name: 'Guide' })).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.recent tbody tr').first()).toBeVisible();
+  expect(await page.locator('.recent').evaluate(table => table.scrollWidth <= table.clientWidth)).toBeTruthy();
+  await page.screenshot({ path: 'captures/mobile-overview.png', animations: 'disabled', fullPage: true });
   await page.getByLabel('Search bonds').fill('TX-2033');
   await page.getByRole('link', { name: 'Request TX-2033' }).click();
   await page.getByRole('button', { name: 'SELL', exact: true }).click();
@@ -118,6 +126,8 @@ test('validate a small-screen order, preserve cents and cancel the sell RFQ', as
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
   await submit.click();
   await expect(page.getByRole('heading', { name: /TX-2033.*SELL.*1,250,000.75/ })).toBeVisible();
+  await expect(page.locator('.board')).toBeVisible();
+  expect(await page.locator('.board').evaluate(board => board.getBoundingClientRect().right <= innerWidth)).toBeTruthy();
   await page.getByRole('button', { name: 'Cancel RFQ' }).click();
   await expect(page.locator('.instrument')).toContainText('CANCELLED');
   await expect(page.getByRole('button', { name: /^Execute/ })).toHaveCount(0);
@@ -179,4 +189,35 @@ test('search and page through trades, requests and replay sources', async ({ pag
     await search.fill('MSFT');
     await expect(page.getByText('1 shown', { exact: true })).toBeVisible();
   }
+});
+
+test('use desk search with a keyboard and switch instruments from an open ticket', async ({ page }) => {
+  await page.keyboard.press('Control+k');
+  const search = page.getByRole('combobox', { name: 'Find a bond or page' });
+  await expect(search).toBeFocused();
+  await search.fill('no-such-security');
+  await expect(page.getByText('No matching bonds or pages.')).toBeVisible();
+  await search.fill('TX-2033');
+  await search.press('Enter');
+  await expect(page.getByLabel('Instrument').locator('option:checked')).toContainText('TX-2033');
+  await page.getByRole('button', { name: 'Find a bond or page' }).click();
+  await search.fill('AAPL-2032');
+  await search.press('Enter');
+  await expect(page.getByLabel('Instrument').locator('option:checked')).toContainText('AAPL-2032');
+  await page.keyboard.press('Control+k');
+  await search.press('Escape');
+  await expect(search).toBeHidden();
+  await page.getByRole('button', { name: 'Log out' }).click();
+  await expect(page.locator('canvas.mesh')).toHaveAttribute('data-rune', 'ready');
+  await capture(page, 'session');
+});
+
+test('keyboard access and plotted values survive a blocked Rune module', async ({ page }) => {
+  await page.route('**/*.wasm', route => route.abort());
+  await Promise.all([page.waitForEvent('requestfailed', request => request.url().endsWith('.wasm')), page.reload()]);
+  const curve = page.getByRole('slider', { name: 'Treasury tenor' });
+  await expect(curve.locator('.plot-backup')).toBeVisible();
+  await curve.press('End');
+  await expect(curve).toHaveAttribute('aria-valuetext', /^30Y at /);
+  await expect(page.getByRole('link', { name: 'Request UST-10Y-2036' })).toBeVisible();
 });

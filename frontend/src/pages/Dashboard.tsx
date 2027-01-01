@@ -1,22 +1,27 @@
-import { useState } from 'react';
+import { useMemo, useState, type PointerEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, Search } from 'lucide-react';
+import { ArrowUpRight, Search, Activity, ArrowLeftRight, Radio, Gauge } from 'lucide-react';
 import { api, type AnyRecord } from '../lib/api';
 import { bps, localTime, money, pct, px } from '../lib/format';
 import { Loading, Metric, RequestError, StatusTape } from '../shared';
-
+import { RuneGraphic } from '../RuneGraphic';
 import { spreadBps, type CurvePoint } from '../lib/curve';
 
 function YieldCurve({ curve }: { curve: CurvePoint[] }) {
   const [focus, setFocus] = useState<string>();
+  const { lower, range, positions } = useMemo(() => {
+    const rates = curve.map(point => point.rate);
+    const lower = Math.floor(Math.min(...rates) * 10) / 10;
+    const range = Math.max(0.1, Math.ceil(Math.max(...rates) * 10) / 10 - lower);
+    return { lower, range, positions: Float32Array.from(rates, rate => (rate - lower) / range) };
+  }, [curve]);
   if (!curve.length) return <p className="empty">No curve available.</p>;
-  const rates = curve.map(p => p.rate);
-  const lower = Math.floor(Math.min(...rates) * 10) / 10;
-  const range = Math.max(0.1, Math.ceil(Math.max(...rates) * 10) / 10 - lower);
-  const x = (index: number) => 46 + index * 390 / Math.max(1, rates.length - 1);
-  const y = (rate: number) => 180 - ((rate - lower) / range) * 154;
-  const coords = rates.map((r, i) => x(i) + ',' + y(r)).join(' ');
+  function inspect(event: PointerEvent<HTMLDivElement>) {
+    const box = event.currentTarget.getBoundingClientRect();
+    const fraction = Math.max(0, Math.min(1, (event.clientX - box.left - 10) / (box.width - 20)));
+    setFocus(curve[Math.round(fraction * (curve.length - 1))].tenor);
+  }
   const current = curve.find(p => p.tenor === (focus ?? '10Y')) ?? curve[0];
   const index = curve.indexOf(current);
   const destinations: Record<string, number> = {
@@ -24,31 +29,28 @@ function YieldCurve({ curve }: { curve: CurvePoint[] }) {
     ArrowUp: index + 1, Home: 0, End: curve.length - 1,
   };
   return <>
-    <div className="curve-readout mono"><b>{current.tenor}</b> {pct(current.rate, 2)} <small>{curve[0].curve_date}</small></div>
-    <svg viewBox="0 0 460 212" className="curve" role="slider" tabIndex={0}
-      aria-label="Treasury tenor" aria-valuemin={1} aria-valuemax={curve.length} aria-valuenow={index + 1}
-      aria-valuetext={current.tenor + ' at ' + pct(current.rate, 2)}
-      onKeyDown={event => {
-        const next = destinations[event.key];
-        if (next === undefined) return;
-        event.preventDefault();
-        setFocus(curve[Math.max(0, Math.min(curve.length - 1, next))].tenor);
-      }}>
-      <defs><linearGradient id="curveFill" x2="0" y2="1"><stop stopColor="#6bafff" stopOpacity=".25" /><stop offset="100%" stopColor="#6bafff" stopOpacity=".01" /></linearGradient></defs>
-      {[0,1,2,3,4].map(i => <g key={i}>
-        <line x1="44" x2="448" y1={180-i*38.5} y2={180-i*38.5} stroke="var(--border)" strokeDasharray="3 4" />
-        <text x="1" y={184-i*38.5}>{(lower+range*i/4).toFixed(2)}</text>
-      </g>)}
-      <polygon points={`46,180 ${coords} ${x(rates.length-1)},180`} fill="url(#curveFill)" />
-      <polyline points={coords} stroke="var(--blue)" strokeWidth="2.5" strokeLinejoin="round" fill="none" />
-      {curve.map((p,i) => <g key={p.tenor} onMouseMove={() => setFocus(p.tenor)} onClick={() => setFocus(p.tenor)}>
-        <rect x={x(i)-15} y="5" width="30" height="200" fill="transparent" />
-        {current === p && <line x1={x(i)} x2={x(i)} y1={y(p.rate)} y2={180} stroke="var(--green)" strokeDasharray="3 4"/>}
-        <circle cx={x(i)} cy={y(p.rate)} r={current === p ? 5 : 3} fill={current === p ? 'var(--green)' : 'var(--blue)'} />
-        <text x={x(i)} y="203" textAnchor="middle">{p.tenor}</text>
-        <title>{p.tenor} · {pct(p.rate, 2)}</title>
-      </g>)}
-    </svg>
+    <div className="curve-readout"><b>{current.tenor}</b><strong>{pct(current.rate, 2)}</strong>
+      <time dateTime={current.curve_date} title={current.source}>Observed {current.curve_date}</time>
+    </div>
+    <div className="yield-plot">
+      <div className="scale mono" aria-hidden>{[4,3,2,1,0].map(i => <span key={i}>{(lower + range*i/4).toFixed(2)}</span>)}</div>
+      <div className="curve" role="slider" tabIndex={0} aria-label="Treasury tenor"
+        aria-valuemin={1} aria-valuemax={curve.length} aria-valuenow={index + 1}
+        aria-valuetext={current.tenor + ' at ' + pct(current.rate, 2)}
+        onPointerDown={inspect} onPointerMove={event => { if (event.movementX || event.movementY) inspect(event); }}
+        onKeyDown={event => {
+          const next = destinations[event.key];
+          if (next === undefined) return;
+          event.preventDefault();
+          setFocus(curve[Math.max(0, Math.min(curve.length - 1, next))].tenor);
+        }}>
+        <RuneGraphic values={positions} focus={index} />
+        <div className="tenors mono" aria-hidden>
+          {curve.map((p,i) => <span key={p.tenor} className={i === index ? 'selected' : ''}
+            style={{left: (curve.length === 1 ? 50 : 100 * i / (curve.length - 1)) + '%'}}>{p.tenor}</span>)}
+        </div>
+      </div>
+    </div>
     <div className="curve-spreads">
       {['2Y', '3M'].map(short => <span key={short}>10Y − {short} <b className="mono">{bps(spreadBps(curve, '10Y', short))}</b></span>)}
     </div>
@@ -63,7 +65,7 @@ function Watchlist() {
   const items = bonds.data?.filter(b => (!sector || sector === b.sector) &&
     [b.ticker, b.issuer, b.code].join(' ').toLowerCase().includes(term.trim().toLowerCase()));
   return <section className="panel market-list">
-    <div className="panel-header"><h2>Bond universe</h2>
+    <div className="panel-header"><h2>Bond universe <span className="count">{bonds.data?.length}</span></h2>
       <div className="search-box"><Search size={15} /><input aria-label="Search bonds" placeholder="Issuer or code" value={term}
         onChange={e => { setTerm(e.target.value); setSector(''); }} /></div>
     </div>
@@ -73,8 +75,9 @@ function Watchlist() {
     <div className="scroll-table"><table className="table">
       <thead><tr><th>Instrument</th><th>Rating</th><th className="right">Mid price</th><th className="right">Yield</th><th /></tr></thead>
       <tbody>{items?.map(b => <tr key={b.id}>
-        <td><Link to={'/rfq/new?bond=' + b.id}>{b.ticker}</Link></td><td className="mono">{b.rating}</td>
-        <td className="right mono">{px(b.mid_price)}</td><td className="right mono">{pct(b.mid_yield)}</td>
+        <td><Link className="security" to={'/rfq/new?bond=' + b.id}>{b.ticker}
+          <small className="mono">{b.code}</small></Link></td><td><span className="rating mono">{b.rating ?? 'NR'}</span></td>
+        <td className="right mono">{px(b.mid_price)}</td><td className="right mono yield">{pct(b.mid_yield)}</td>
         <td className="right"><Link to={'/rfq/new?bond=' + b.id} aria-label={'Request ' + b.code}>RFQ <ArrowUpRight size={13} /></Link></td>
       </tr>)}</tbody></table>
       {items?.length === 0 && <p className="empty">No instruments match this search.</p>}
@@ -91,11 +94,11 @@ export function Dashboard() {
   const requests: AnyRecord[] = desk.data?.active_rfqs ?? [];
   const trades: AnyRecord[] = desk.data?.recent_trades ?? [];
   return <>
-    {!stats ? <Loading /> : <section className="metric-grid">
-      <Metric label="Open RFQs" value={stats.active_rfqs} color="blue" />
-      <Metric label="Trades today" value={stats.trades_today} />
-      <Metric label="Dealer response rate" value={pct(stats.dealer_hit_rate,1)} color="green" />
-      <Metric label="Average slippage" value={bps(stats.avg_slippage_bps)} />
+    {!stats ? <Loading /> : <section className="metric-grid summary">
+      <Metric icon={<Radio size={17} />} label="Open RFQs" value={stats.active_rfqs} color="blue" />
+      <Metric icon={<ArrowLeftRight size={17} />} label="Trades today" value={stats.trades_today} />
+      <Metric icon={<Activity size={17} />} label="Dealer response rate" value={pct(stats.dealer_hit_rate,1)} color="green" />
+      <Metric icon={<Gauge size={17} />} label="Average slippage" value={bps(stats.avg_slippage_bps)} />
     </section>}
     {requests.length > 0 && <section className="open-orders">
       <span className="label">In progress</span>{requests.map(r => <Link key={r.id} to={'/rfq/' + r.id}>
@@ -104,10 +107,13 @@ export function Dashboard() {
     <div className="desk-columns">
       <Watchlist />
       <section className="panel market-curve">
-        <div className="panel-header"><h2>US Treasury curve</h2><span className="badge">Seeded</span></div>
-        <div className="curve-controls">
-          <label>Rates as of <input type="date" value={asOf} onChange={e => setAsOf(e.target.value)} /></label>
-          <button type="button" disabled={!asOf} onClick={() => setAsOf('')}>Latest</button>
+        <div className="panel-header"><h2>US Treasury curve</h2>
+          <div className="curve-controls">
+            <label htmlFor="market-as-of">As of</label>
+            <input id="market-as-of" type="date" aria-label="Rates as of" title="Rates as of" value={asOf || market.data?.as_of || ''}
+              onChange={e => setAsOf(e.target.value)} />
+            {asOf && <button type="button" onClick={() => setAsOf('')}>Latest</button>}
+          </div>
         </div>
         {market.isError ? <RequestError error={market.error} /> : market.isLoading ? <Loading /> :
           <YieldCurve key={asOf} curve={market.data?.yield_curve ?? []} />}
@@ -122,14 +128,14 @@ export function Dashboard() {
     </div>
     <section className="panel">
       <div className="panel-header"><h2>Recent executions</h2><Link to="/trades">All trades ↗</Link></div>
-      <div className="scroll-table"><table className="table"><thead><tr>
+      <div className="scroll-table"><table className="table recent"><thead><tr>
         <th>Local time</th><th>Security</th><th>Side</th><th>Dealer</th><th className="right">Size</th>
         <th className="right">Price</th><th className="right">Slippage</th><th />
       </tr></thead><tbody>{trades.map(t => <tr key={t.id}>
-        <td className="mono">{localTime(t.executed_at)}</td><td>{t.security}</td>
-        <td><span className={'badge ' + (t.side === 'SELL' ? 'red' : '')}>{t.side}</span></td>
-        <td className="mono">{t.dealer}</td><td className="mono right">{money(t.quantity,true)}</td>
-        <td className="mono right">{px(t.execution_price)}</td><td className="mono right">{bps(t.slippage_bps)}</td>
+        <td data-label="Time" className="mono">{localTime(t.executed_at)}</td><td>{t.security}</td>
+        <td data-label="Side"><span className={'badge ' + (t.side === 'SELL' ? 'red' : '')}>{t.side}</span></td>
+        <td data-label="Dealer" className="mono">{t.dealer}</td><td data-label="Size" className="mono right">{money(t.quantity,true)}</td>
+        <td data-label="Price" className="mono right">{px(t.execution_price)}</td><td data-label="Slippage" className="mono right">{bps(t.slippage_bps)}</td>
         <td className="right"><Link to={'/trades/' + t.id}>Report ↗</Link></td>
       </tr>)}</tbody></table></div>
       {!trades.length && !desk.isLoading && <p className="empty">Completed trades will appear here.</p>}

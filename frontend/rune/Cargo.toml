@@ -1,0 +1,21 @@
+[package]
+name = "bondworks-markets"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rune-core = { git = "https://github.com/anomalyco/rune", rev = "109c8fe23f89fed9f46774a1fea90510f7d9df98", default-features = false }
+rune-shape = { git = "https://github.com/anomalyco/rune", rev = "109c8fe23f89fed9f46774a1fea90510f7d9df98" }
+wasm-bindgen = "=0.2.129"
+web-sys = { version = "=0.3.106", features = ["CanvasRenderingContext2d", "CanvasGradient"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
