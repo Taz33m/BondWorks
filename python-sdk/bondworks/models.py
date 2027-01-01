@@ -215,3 +215,43 @@ class TapePreview(BaseModel):
             vwap = (value / volume).quantize(Decimal("1e-10"), rounding=ROUND_HALF_UP)
             delta = price - vwap if direction == "BUY" else vwap - price
             return (delta * 10000 / vwap).quantize(Decimal("1e-6"), rounding=ROUND_HALF_UP)
+
+
+class CurvePoint(BaseModel):
+    curve_date: date
+    tenor: str
+    rate: Decimal
+    source: str
+
+
+class ReferenceRate(BaseModel):
+    rate_date: date
+    rate_type: str
+    value: Decimal
+    volume: Decimal | None = None
+    source: str
+
+
+class MarketContext(BaseModel):
+    as_of: date
+    yield_curve: list[CurvePoint]
+    reference_rates: list[ReferenceRate]
+    market_status: str
+    rates_regime: str
+
+    def spread_bps(self, longer: str, shorter: str) -> Decimal | None:
+        """Long yield less short yield on a common observation date."""
+        curve = {p.tenor: p for p in self.yield_curve}
+        high, low = curve.get(longer.upper()), curve.get(shorter.upper())
+        if high is None or low is None or high.curve_date != low.curve_date:
+            return None
+        with localcontext() as context:
+            context.prec = 40
+            return (high.rate - low.rate) * 100
+
+    def reference_age(self, rate_type: str) -> timedelta | None:
+        """Calendar age at the requested cutoff, independent of the curve date."""
+        for rate in self.reference_rates:
+            if rate.rate_type.upper() == rate_type.upper():
+                return self.as_of - rate.rate_date
+        return None

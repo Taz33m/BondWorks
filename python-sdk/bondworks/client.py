@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import time
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Iterable, Iterator
 from uuid import uuid4
@@ -11,7 +12,8 @@ import httpx
 
 from .exceptions import BondWorksApiError
 from .models import (
-    AuditEvent, Bond, Dealer, ExecutionReport, LiveBoard, MarketPrint, Quote, QuoteList, Recommendation, Replay, Rfq, TapePreview, Trade,
+    AuditEvent, Bond, Dealer, ExecutionReport, LiveBoard, MarketContext, MarketPrint,
+    Quote, QuoteList, Recommendation, Replay, Rfq, TapePreview, Trade,
 )
 
 
@@ -35,6 +37,13 @@ class Client:
 
     def list_bonds(self) -> list[Bond]:
         return [Bond.model_validate(row) for row in self._request("GET", "/api/bonds")]
+
+    def market_context(self, as_of: date | None = None) -> MarketContext:
+        """Get the latest available curve and individual rates through an effective date."""
+        if as_of is not None and (not isinstance(as_of, date) or isinstance(as_of, datetime)):
+            raise TypeError("as_of must be a date without a time")
+        params = {"as_of": as_of.isoformat()} if as_of is not None else {}
+        return MarketContext.model_validate(self._request("GET", "/api/market/context", params=params))
 
     def market_prints(self, bond_id: str) -> list[MarketPrint]:
         rows = self._request("GET", f"/api/bonds/{bond_id}/market-prints")

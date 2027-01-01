@@ -32,6 +32,10 @@ def main() -> None:
     base = f"http://127.0.0.1:{port}"
     key = os.getenv("BONDWORKS_DEMO_API_KEY", "demo-bondworks-local-key")
     with Client(api_key=key, base_url=base) as client:
+        context = client.market_context()
+        require(context == client.market_context(context.as_of), "dated market lookup changed")
+        require(context.spread_bps("10Y", "2Y") == Decimal("-27"), "unexpected seeded curve")
+        require(context.reference_age("SOFR") is not None, "missing seeded SOFR")
         bonds = client.list_bonds()
         dealers = client.list_dealers()
         require(len(bonds) == 25 and len(dealers) == 7, "Expected the 25-bond, 7-dealer seed")

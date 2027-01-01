@@ -117,6 +117,18 @@ Returns:
 
 The `/api/market/context`, `/api/market/yield-curve` and `/api/market/reference-rates` endpoints accept an optional effective date such as `?as_of=2026-04-28`. The default is the database's current date. Future dates return HTTP 400. The curve uses one observation date. Each reference series uses its own latest date on or before the cutoff. For multiple sources on one date, the last imported observation wins, with source name breaking ties. Historical queries use observation dates and may include subsequent corrections. The `OPEN` and `Stable` labels are fixed demo values.
 
+The SDK preserves decimal rates and reports the age of each series in calendar days from the requested cutoff. A missing series, missing tenor or spread across different curve dates returns `None`.
+
+```python
+from datetime import date
+from bondworks import Client
+
+with Client() as client:
+    snapshot = client.market_context(date(2026, 4, 28))
+    print(snapshot.spread_bps("10Y", "2Y"))
+    print(snapshot.reference_age("SOFR"))
+```
+
 ## Audit
 
 `GET /api/audit-events` returns the newest 300 matching events. Use `search` for an RFQ ID, actor, or payload text and `event_type` for an exact event filter. Each row contains a structured JSON payload. For older records, call `GET /api/audit-events/page?limit=100` with the same filters. The result includes `events` and `next_before`. Pass the latter as `before` on the next call, leaving filters unchanged. A null cursor marks the end. The page size defaults to 100 and accepts values from 1 to 300. Events are returned ordered by descending event order. Cursors and event order are decimal strings to preserve full precision.
