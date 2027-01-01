@@ -96,6 +96,9 @@ test('compare live quotes, explain a non-best fill, export evidence and trace it
   await page.getByRole('link', { name: 'Dealers', exact: true }).click();
   await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(7);
   await expect(page.locator('.recharts-bar-rectangle').first()).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'P95 observed' })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'DB' })).toContainText('0.0%');
+  await expect(page.getByText(/invitations answered/)).toBeVisible();
   await capture(page, '05-dealer-performance');
   expect(errors).toEqual([]);
 });

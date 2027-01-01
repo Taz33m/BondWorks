@@ -40,15 +40,8 @@ public class ExecutionQualityController {
             ORDER BY t.executed_at, t.id
             """),
         "dealer_win_rate", jdbc.queryForList("""
-            SELECT d.code AS dealer,
-                   COUNT(DISTINCT q.rfq_id) AS rfqs,
-                   COUNT(t.id) AS wins,
-                   COALESCE(ROUND((COUNT(t.id)::numeric / NULLIF(COUNT(q.id), 0)) * 100, 1), 0) AS win_rate
-            FROM dealers d
-            LEFT JOIN quotes q ON q.dealer_id = d.id
-            LEFT JOIN trades t ON t.quote_id = q.id
-            GROUP BY d.code
-            ORDER BY win_rate DESC, d.code ASC
+            SELECT dealer, rfqs, responses, quotes, wins, response_rate, win_rate
+            FROM dealer_activity ORDER BY win_rate DESC, dealer
             """),
         "quote_dispersion_by_instrument_type", jdbc.queryForList("""
             SELECT b.sector AS instrument_type,
@@ -61,15 +54,9 @@ public class ExecutionQualityController {
             ORDER BY avg_quote_dispersion_bps DESC, b.sector ASC
             """),
         "dealer_latency_distribution", jdbc.queryForList("""
-            SELECT d.code AS dealer,
-                   COUNT(q.id) AS quotes,
-                   COALESCE(ROUND(AVG(q.latency_ms), 0), 0) AS avg_latency_ms,
-                   COALESCE(MIN(q.latency_ms), 0) AS min_latency_ms,
-                   COALESCE(MAX(q.latency_ms), 0) AS max_latency_ms
-            FROM dealers d
-            LEFT JOIN quotes q ON q.dealer_id = d.id
-            GROUP BY d.code
-            ORDER BY avg_latency_ms ASC, d.code ASC
+            SELECT dealer, quotes, avg_latency_ms, min_latency_ms, max_latency_ms,
+                   avg_observed_latency_ms, p95_observed_latency_ms
+            FROM dealer_activity ORDER BY avg_latency_ms ASC NULLS LAST, dealer
             """),
         "best_vs_executed_quote_history", jdbc.queryForList("""
             SELECT t.id AS trade_id, t.executed_at, b.code AS bond_code, t.side,

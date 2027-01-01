@@ -2,38 +2,48 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, AnyRecord } from '../lib/api';
-import { bps, localTime, money, ms, px } from '../lib/format';
+import { bps, localTime, money, ms, pct, px } from '../lib/format';
 import { Loading, Metric, RequestError, StatusTape, shortId } from '../shared';
 
 export function DealerPerformance() {
   const perf = useQuery({ queryKey: ['dealer-performance'], queryFn: api.dealerPerformance, refetchInterval: 5000 });
   const rows: AnyRecord[] = perf.data?.dealers ?? [];
   const responding = rows.filter(row => row.quotes > 0);
+  const maxFills = Math.max(0, ...rows.map(row => row.wins));
+  const leaders = rows.filter(row => maxFills > 0 && row.wins === maxFills).map(row => row.dealer).sort();
   const slow = responding.filter(row => row.avg_latency_ms > 1000);
-  const quoteCount = rows.reduce((sum, row) => sum + row.quotes, 0);
-  const invitations = perf.data?.summary?.total_rfqs_sent ?? 0;
+  const summary = perf.data?.summary ?? {};
+  if (perf.isLoading) return <Loading />;
   if (perf.isError) return <RequestError error={perf.error} />;
   return (
     <>
       <section className="metric-grid">
-        <Metric label="Total RFQs Sent" value={perf.data?.summary?.total_rfqs_sent ?? 0} color="blue" />
-        <Metric label="Aggregate Win Rate" value={`${perf.data?.summary?.aggregate_win_rate ?? 0}%`} color="blue" />
-        <Metric label="Avg model delay" value={ms(perf.data?.summary?.avg_execution_latency_ms)} color="orange" />
-        <Metric label="Primary Counterparty" value={perf.data?.summary?.primary_counterparty ?? '--'} color="blue" />
+        <Metric label="Dealer invitations" value={summary.total_rfqs_sent} color="blue" />
+        <Metric label="Quote win rate" value={pct(summary.aggregate_win_rate, 1)} color="blue" />
+        <Metric label="Avg model delay" value={ms(summary.avg_execution_latency_ms)} color="orange" />
+        <Metric label="Most fills" value={leaders.join(' · ') || '--'} color="blue" />
       </section>
       <section className="panel-low" style={{ flex: 1, overflow: 'auto' }}>
         <table className="table">
-          <thead><tr><th>#</th><th>Dealer</th><th className="right">RFQs</th><th className="right">Quotes</th><th className="right">Win Rate</th><th className="right">Avg Spread</th><th className="right">Model delay</th></tr></thead>
+          <thead><tr><th>#</th><th>Dealer</th><th className="right">Invited</th>
+            <th className="right">Response</th><th className="right">Quotes</th><th className="right">Wins</th>
+            <th className="right">Win rate</th><th className="right">Avg spread</th><th className="right">Model delay</th>
+            <th className="right">Avg observed</th><th className="right">P95 observed</th>
+          </tr></thead>
           <tbody>
             {rows.map((d: AnyRecord, i: number) => (
               <tr key={d.dealer}>
                 <td className="mono">{String(i + 1).padStart(2, '0')}</td>
-                <td className="mono" style={{ fontWeight: 800 }}>{d.dealer} {i === 0 ? <span className="badge">TOP RANK</span> : null}</td>
+                <td className="mono" style={{ fontWeight: 800 }}>{d.dealer} {d.win_rate === rows[0].win_rate && d.wins > 0 ? <span className="badge">TOP RATE</span> : null}</td>
                 <td className="right mono">{d.rfqs}</td>
+                <td className="right mono">{pct(d.response_rate, 1)}</td>
                 <td className="right mono">{d.quotes}</td>
-                <td className="right mono">{d.win_rate}%</td>
+                <td className="right mono">{d.wins}</td>
+                <td className="right mono">{d.quotes ? pct(d.win_rate, 1) : '--'}</td>
                 <td className="right mono">{d.quotes ? bps(d.avg_spread_bps) : '--'}</td>
                 <td className="right mono" style={{ color: Number(d.avg_latency_ms) > 1000 ? 'var(--red)' : 'var(--green)' }}>{d.quotes ? ms(d.avg_latency_ms) : '--'}</td>
+                <td className="right mono">{ms(d.avg_observed_latency_ms)}</td>
+                <td className="right mono">{ms(d.p95_observed_latency_ms)}</td>
               </tr>
             ))}
           </tbody>
@@ -55,8 +65,9 @@ export function DealerPerformance() {
         </section>
         <section className="panel" style={{ gridColumn: 'span 4', padding: 18 }}>
           <div className="label">Dealer responses</div>
-          <p className="mono">{quoteCount} quotes from {invitations} invitations</p>
-          <p className="mono">{responding.length} of {rows.length} dealers quoted</p>
+          <p className="mono">{summary.total_responses} of {summary.total_rfqs_sent} invitations answered · {pct(summary.response_rate, 1)}</p>
+          <p className="mono">{summary.total_wins} wins from {summary.total_quotes} quotes</p>
+          <p>Observed times run from RFQ creation to quote receipt. P95 covers 95% of responses.</p>
           {slow.length > 0 && <span className="badge orange">Over 1s avg · {slow.map(row => row.dealer).join(' / ')}</span>}
         </section>
       </div>
@@ -79,7 +90,7 @@ export function ExecutionQualityDashboard() {
     ...row,
     dispersion: Number(row.avg_quote_dispersion_bps ?? 0)
   }));
-  const latency = (quality.data?.dealer_latency_distribution ?? []).map((row: AnyRecord) => ({
+  const latency = (quality.data?.dealer_latency_distribution ?? []).filter((row: AnyRecord) => row.quotes > 0).map((row: AnyRecord) => ({
     ...row,
     avg_latency_ms: Number(row.avg_latency_ms ?? 0)
   }));
@@ -136,13 +147,14 @@ export function ExecutionQualityDashboard() {
           </ResponsiveContainer>
         </section>
         <section className="panel" style={{ gridColumn: 'span 4', padding: 18 }}>
-          <div className="label">Simulated dealer delays</div>
+          <div className="label">Model and observed delays (ms)</div>
           <ResponsiveContainer width="100%" height={210}>
             <BarChart data={latency}>
               <XAxis dataKey="dealer" stroke="#9aa9bc" />
               <YAxis stroke="#9aa9bc" />
               <Tooltip contentStyle={{ background: '#11161d', border: '1px solid #2a323c' }} />
-              <Bar isAnimationActive={false} dataKey="avg_latency_ms" fill="#eeb672" />
+              <Bar isAnimationActive={false} dataKey="avg_latency_ms" name="Model" unit="ms" fill="#eeb672" />
+              <Bar isAnimationActive={false} dataKey="avg_observed_latency_ms" name="Observed" unit="ms" fill="#7eb5fb" />
             </BarChart>
           </ResponsiveContainer>
         </section>

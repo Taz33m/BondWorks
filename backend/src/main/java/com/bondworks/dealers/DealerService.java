@@ -3,6 +3,8 @@ package com.bondworks.dealers;
 import com.bondworks.common.ApiException;
 import com.bondworks.common.Numbers;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -87,53 +89,42 @@ public class DealerService {
 
   public List<Map<String, Object>> performance() {
     return jdbc.queryForList("""
-        WITH invitations AS (
-          -- The historical demo quotes predate the invitation records.
-          SELECT dealer_id, rfq_id FROM rfq_dealers
-          UNION
-          SELECT dealer_id, rfq_id FROM quotes
-        ), stats AS (
-          SELECT d.id, d.code,
-                 COUNT(DISTINCT rd.rfq_id) AS rfqs,
-                 COUNT(q.id) AS quotes,
-                 COUNT(t.id) AS wins,
-                 COALESCE(AVG(q.spread_bps), d.base_spread_bps) AS avg_spread,
-                 COALESCE(AVG(q.latency_ms), d.avg_latency_ms) AS avg_latency
-          FROM dealers d
-          LEFT JOIN invitations rd ON rd.dealer_id = d.id
-          LEFT JOIN quotes q ON q.dealer_id = d.id AND q.rfq_id = rd.rfq_id
-          LEFT JOIN trades t ON t.quote_id = q.id
-          GROUP BY d.id, d.code, d.base_spread_bps, d.avg_latency_ms
-        )
-        SELECT code AS dealer, rfqs, quotes, wins,
-               CASE WHEN quotes = 0 THEN 0 ELSE ROUND((wins::numeric / quotes::numeric) * 100, 1) END AS win_rate,
-               ROUND(avg_spread, 1) AS avg_spread_bps,
-               ROUND(avg_latency, 0) AS avg_latency_ms
-        FROM stats
-        ORDER BY win_rate DESC, avg_spread_bps ASC, dealer
+        SELECT * FROM dealer_activity
+        ORDER BY win_rate DESC, wins DESC, avg_spread_bps ASC NULLS LAST, dealer
         """);
   }
 
   public Map<String, Object> performanceSummary(List<Map<String, Object>> rows) {
-    BigDecimal totalRfqs = BigDecimal.ZERO;
-    BigDecimal totalWins = BigDecimal.ZERO;
-    BigDecimal totalQuotes = BigDecimal.ZERO;
-    BigDecimal weightedLatency = BigDecimal.ZERO;
-    String primary = rows.isEmpty() ? "N/A" : String.valueOf(rows.getFirst().get("dealer"));
-    for (Map<String, Object> row : rows) {
-      BigDecimal rfqs = Numbers.bd(row.get("rfqs"));
-      BigDecimal quotes = Numbers.bd(row.get("quotes"));
-      totalRfqs = totalRfqs.add(rfqs);
-      totalQuotes = totalQuotes.add(quotes);
-      totalWins = totalWins.add(Numbers.bd(row.get("wins")));
-      weightedLatency = weightedLatency.add(Numbers.bd(row.get("avg_latency_ms")).multiply(quotes));
+    long invitations = 0, responses = 0, wins = 0, quotes = 0, latency = 0, mostFills = 0;
+    String primary = null;
+    for (var row : rows) {
+      invitations += ((Number) row.get("rfqs")).longValue();
+      responses += ((Number) row.get("responses")).longValue();
+      long fills = ((Number) row.get("wins")).longValue();
+      wins += fills;
+      quotes += ((Number) row.get("quotes")).longValue();
+      if (row.get("total_latency_ms") instanceof Number delay) latency += delay.longValue();
+      String code = row.get("dealer").toString();
+      if (fills > mostFills || (fills == mostFills && fills > 0 && code.compareTo(primary) < 0)) {
+        primary = code;
+        mostFills = fills;
+      }
     }
-    BigDecimal winRate = Numbers.div(totalWins.multiply(BigDecimal.valueOf(100)), totalQuotes);
-    BigDecimal latency = Numbers.div(weightedLatency, totalQuotes);
-    return Map.of(
-        "total_rfqs_sent", totalRfqs,
-        "aggregate_win_rate", Numbers.scale(winRate, 1),
-        "avg_execution_latency_ms", Numbers.scale(latency, 0),
-        "primary_counterparty", primary);
+    var summary = new LinkedHashMap<String, Object>();
+    summary.put("total_rfqs_sent", invitations);
+    summary.put("total_responses", responses);
+    summary.put("total_quotes", quotes);
+    summary.put("total_wins", wins);
+    summary.put("aggregate_win_rate", ratio(wins, quotes));
+    summary.put("response_rate", ratio(responses, invitations));
+    summary.put("avg_execution_latency_ms", quotes == 0 ? null
+        : BigDecimal.valueOf(latency).divide(BigDecimal.valueOf(quotes), 0, RoundingMode.HALF_UP));
+    summary.put("primary_counterparty", primary);
+    return summary;
+  }
+
+  private BigDecimal ratio(long numerator, long denominator) {
+    return denominator == 0 ? null : BigDecimal.valueOf(numerator).movePointRight(2)
+        .divide(BigDecimal.valueOf(denominator), 1, RoundingMode.HALF_UP);
   }
 }

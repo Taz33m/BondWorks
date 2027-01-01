@@ -61,11 +61,15 @@ The screen includes:
 
 ## Interpretation
 
-Both dealer dashboards calculate win rate as 100 times executed quotes divided by all quotes from that dealer. An invitation without a response counts toward RFQs sent and contributes no quote. A dealer with no quotes has a displayed win rate of zero. The aggregate rate uses total wins and total quotes before rounding.
+Both dealer dashboards calculate win rate as 100 times executed quotes divided by all quotes from that dealer. An invitation without a response counts toward RFQs sent and contributes no quote. The API preserves zero for an individual dealer's win rate without quotes. The dealer table shows a dash when the denominator is empty. The aggregate rate uses total wins and total quotes before rounding.
+
+The response rate counts invitations that generated at least one quote. A follow-up quote on one invitation counts once toward responses. `primary_counterparty` identifies the dealer with the most executed quotes. Equal fill counts resolve alphabetically and no fills leave it null.
+
+The model delay is the programmed wait for a dealer. The summary field `avg_execution_latency_ms` retains its original name and reports the mean programmed delay across all quotes, rounded once. Observed latency measures RFQ creation through recorded quote receipt, including processing and scheduling time. The P95 is the first observed latency at or above the 95th percentile in sorted order. Times include the illustrative historical seed. No quotes means no measured times or spreads.
 
 - Slippage measures execution versus simulated mid-market.
 - Cover distance measures how close the executed price was to the next-best quote.
 - Quote dispersion captures how wide the dealer competition was.
 - Missed savings is zero when the selected quote was best and positive when the trader paid up versus the best available quote.
 
-All metrics remain simulated and deterministic. The dashboard is designed to prove the execution-intelligence workflow and data model, not to represent live market quality.
+All figures describe the local simulation. Observed timing varies with machine load.
