@@ -61,6 +61,9 @@ def main() -> None:
             record = json.loads(raw, parse_float=Decimal)
             require(record["trade_id"] == trade.trade_id and record["rfq_id"] == rfq.id, "unrelated evidence")
             verify_snapshot(record)
+            metrics = record["analytics"]
+            require(metrics["tape_print_count"] > 0 and metrics["tape_vwap"] > 0,
+                    f"{rfq.bond_code}: missing seeded benchmark")
             require(record["selected_quote_id"] == best.id and trade.selected_quote_rank == 1, rfq.id)
             replay = client.get_replay(rfq.id)
             require(replay.rfq.id == rfq.id and replay.rfq.status == "EXECUTED", rfq.id)

@@ -20,7 +20,9 @@ Use TRACE-like prints for execution analytics:
 - latest print price and time
 - execution vs tape VWAP
 
-V1 uses simulated prints labeled `SIM_TRACE`. FINRA ingestion is deferred until credentials and redistribution terms are clear.
+The original Treasury, Apple and Microsoft fixtures use `SIM_TRACE`. A [seed migration](../backend/src/main/resources/db/migration/V13__seed_missing_simulated_tapes.sql) adds twelve `SIM_MODEL` prints to each of the other 22 demo bonds on a fresh installation. On upgrade it skips instruments with existing prints. User-added bonds receive no generated history.
+
+The model alternates purchases above the seeded mid with sales below it. The bond's seed number and print index determine size and price offset. Sector assumptions vary spacing from two to twelve minutes and the price scale from 1.5 to 9 basis points. These parameters are illustrative. The fixture is written once, so its age grows with the database. Both sources are simulated. BondWorks has no live FINRA feed.
 
 Tape VWAP:
 

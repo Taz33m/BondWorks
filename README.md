@@ -90,7 +90,7 @@ The UI runs on port 5173, the API on 8080 and [Redpanda Console](http://localhos
 
 ## How quotes work
 
-The seed contains 25 bonds across five sectors and seven simulated dealers.
+The seed contains 25 bonds across five sectors and seven simulated dealers. Each bond has [simulated market prints](docs/data-strategy.md) for price comparisons. The prints are a one-time fixture and age with the local database.
 
 - **Scripted Treasury.** For `UST-10Y-2036`, [DealerSimulator](backend/src/main/java/com/bondworks/quotes/DealerSimulator.java) fixes each spread and delay. JPM is scheduled first at 286 ms. Citi has the tightest spread at 5.7 bps. Barclays arrives at 4.8 seconds with a three-second lifetime. Deutsche Bank stays silent.
 - **Inventory pricing.** The other 24 bonds combine a dealer's base spread, size and volatility adjustments, and a reproducible inventory position. A dealer looking to sell prices more competitively for a client buy. Reversing the side reverses the inventory adjustment.
