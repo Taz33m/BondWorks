@@ -66,8 +66,10 @@ export const api = {
   createRfq(body: AnyRecord) {
     return request<AnyRecord>('/api/rfqs', { method: 'POST', body: JSON.stringify(body) });
   },
-  rfqs() {
-    return request<AnyRecord[]>('/api/rfqs');
+  historyPage(kind: 'rfqs' | 'trades', search: string, before: string | null, signal: AbortSignal) {
+    const query = new URLSearchParams({ search, limit: kind === 'rfqs' ? '20' : '50' });
+    if (before) query.set('before', before);
+    return request<{ items: AnyRecord[]; next_before: string | null }>('/api/' + kind + '/page?' + query, { signal });
   },
   async board(id: string, signal?: AbortSignal) {
     const start = performance.now();
@@ -87,9 +89,6 @@ export const api = {
   },
   trade(id: string) {
     return request<AnyRecord>(`/api/trades/${id}`);
-  },
-  trades() {
-    return request<AnyRecord[]>('/api/trades');
   },
   async downloadEvidence(id: string) {
     const data = await (await response(`/api/trades/${id}/evidence`)).blob();

@@ -159,3 +159,24 @@ test('navigate dated rates with the keyboard and recover from an empty snapshot'
   await expect(curve).toHaveAttribute('aria-valuetext', /^10Y at /);
   await expect(page.getByText('SOFR', { exact: true })).toBeVisible();
 });
+
+test('search and page through trades, requests and replay sources', async ({ page }) => {
+  await page.route(/\/api\/(trades|rfqs)\/page\?/, route => {
+    const url = new URL(route.request().url());
+    url.searchParams.set('limit', '1');
+    return route.continue({ url: url.href });
+  });
+  for (const screen of ['Trades', 'RFQs', 'Replay']) {
+    const name = screen === 'Trades' ? 'trades' : 'RFQs';
+    await page.getByRole('link', { name: screen, exact: true }).click();
+    await page.getByRole('button', { name: 'Load older ' + name }).click();
+    await expect(page.getByText('2 shown · Updates paused')).toBeVisible();
+    await page.getByRole('button', { name: 'Return to latest' }).click();
+    await expect(page.getByText('1 shown', { exact: true })).toBeVisible();
+    const search = page.getByLabel('Search ' + name);
+    await search.fill('absent-instrument');
+    await expect(page.getByText('No matching ' + name + '.')).toBeVisible();
+    await search.fill('MSFT');
+    await expect(page.getByText('1 shown', { exact: true })).toBeVisible();
+  }
+});

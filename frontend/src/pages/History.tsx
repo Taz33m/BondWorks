@@ -4,28 +4,25 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { api, AnyRecord } from '../lib/api';
 import { bps, localTime, money, px, utc } from '../lib/format';
+import { HistoryTools, useDeskHistory } from './HistoryTools';
 import { exportAudit } from '../lib/audit';
 import { Metric, RequestError, StatusTape, statusTone, phaseTone, shortId } from '../shared';
 
 export function RfqBlotter() {
-  const rfqs = useQuery({ queryKey: ['rfqs'], queryFn: api.rfqs, refetchInterval: 3500 });
-  const rows = rfqs.data ?? [];
+  const rfqs = useDeskHistory('rfqs', 'blotter');
+  const rows = rfqs.rows;
   const activeCount = rows.filter(r => ['OPEN', 'QUOTING'].includes(String(r.status))).length;
 
-  if (rfqs.isError) return <RequestError error={rfqs.error} />;
   return (
     <>
       <section className="metric-grid">
-        <Metric label="RFQs On Blotter" value={rows.length} color="blue" />
+        <Metric label="RFQs shown" value={rows.length} color="blue" />
         <Metric label="Active RFQs" value={activeCount} color={activeCount ? 'green' : undefined} />
         <Metric label="Executed" value={rows.filter(r => r.status === 'EXECUTED').length} />
         <Metric label="Expired / Cancelled" value={rows.filter(r => ['EXPIRED', 'CANCELLED'].includes(String(r.status))).length} color="orange" />
       </section>
       <section className="panel-low" style={{ flex: 1, overflow: 'auto' }}>
-        <div className="panel-header">
-          <span className="label">RFQ Blotter</span>
-          <span className="label">Latest 20 requests</span>
-        </div>
+        <HistoryTools history={rfqs} />
         <table className="table">
           <thead>
             <tr>
@@ -35,8 +32,8 @@ export function RfqBlotter() {
               <th className="right">Size</th>
               <th>Status</th>
               <th className="right">Best Px</th>
-              <th>Created</th>
-              <th>Expires</th>
+              <th>Created (UTC)</th>
+              <th>Expires (UTC)</th>
               <th className="right">Action</th>
             </tr>
           </thead>
@@ -49,36 +46,39 @@ export function RfqBlotter() {
                 <td className="right mono">{money(r.quantity, true)}</td>
                 <td><span className={`badge ${statusTone(r.status)}`}>{r.status}</span></td>
                 <td className="right mono">{px(r.best_price)}</td>
-                <td className="mono">{localTime(r.created_at)}</td>
-                <td className="mono">{localTime(r.expires_at)}</td>
+                <td className="mono">{utc(r.created_at).slice(0, 19)}</td>
+                <td className="mono">{utc(r.expires_at).slice(0, 19)}</td>
                 <td className="right"><Link className="action" to={`/rfq/${r.id}`}>Open</Link></td>
               </tr>
             ))}
-            {!rfqs.isLoading && rows.length === 0 ? (
+            {rfqs.query.isSuccess && rows.length === 0 ? (
               <tr>
                 <td colSpan={9} style={{ height: 140, textAlign: 'center', color: 'var(--muted)' }}>
-                  No RFQs on the blotter. Create a new request to start quote competition.
+                  {rfqs.term ? 'No matching RFQs.' : 'No RFQs on the blotter. Create a request to start quote competition.'}
                 </td>
               </tr>
             ) : null}
           </tbody>
         </table>
       </section>
-      <StatusTape left={`RFQ blotter refreshed ${rows.length} records`} />
+      <StatusTape left={rfqs.paused ? 'Showing earlier requests · Open a request for its current status' : 'Blotter refreshes every 4 seconds'} />
     </>
   );
 }
 export function Trades() {
-  const trades = useQuery({ queryKey: ['trades'], queryFn: api.trades, refetchInterval: 5000 });
-  if (trades.isError) return <RequestError error={trades.error} />;
+  const trades = useDeskHistory('trades', 'ledger');
   return (
     <section className="panel-low" style={{ flex: 1, overflow: 'auto' }}>
+      <HistoryTools history={trades} />
       <table className="table">
-        <thead><tr><th>Trade</th><th>RFQ</th><th>Security</th><th>Dealer</th><th>Side</th><th className="right">Size</th><th className="right">Price</th><th className="right">Slippage</th></tr></thead>
-        <tbody>{trades.data?.map(t => (
+        <thead><tr><th>Executed (UTC)</th><th>Trade</th><th>RFQ</th><th>Security</th><th>Dealer</th><th>Side</th><th className="right">Size</th><th className="right">Price</th><th className="right">Slippage</th></tr></thead>
+        <tbody>{trades.query.isSuccess && !trades.rows.length &&
+          <tr><td colSpan={9} className="empty">No matching trades.</td></tr>}
+          {trades.rows.map(t => (
           <tr key={t.id}>
+            <td className="mono">{utc(t.executed_at).slice(0, 19)}</td>
             <td><Link to={`/trades/${t.id}`} className="mono" style={{ color: 'var(--blue-soft)' }}>{shortId(t.id)}</Link></td>
-            <td className="mono">{shortId(t.rfq_id)}</td>
+            <td className="mono"><Link to={`/replay/${t.rfq_id}`} title="Replay this RFQ">{shortId(t.rfq_id)}</Link></td>
             <td className="mono">{t.ticker}</td>
             <td className="mono">{t.dealer}</td>
             <td><span className="badge">{t.side}</span></td>
@@ -155,7 +155,7 @@ export function AuditLog() {
 export function EventReplay() {
   const { rfqId } = useParams();
   const navigate = useNavigate();
-  const rfqs = useQuery({ queryKey: ['rfqs'], queryFn: api.rfqs, refetchInterval: 3500 });
+  const rfqs = useDeskHistory('rfqs', 'replay');
   const replay = useQuery({
     queryKey: ['event-replay', rfqId],
     queryFn: () => api.eventReplay(rfqId!),
@@ -167,10 +167,10 @@ export function EventReplay() {
   });
 
   useEffect(() => {
-    if (rfqId || !rfqs.data?.length) return;
-    const preferred = rfqs.data.find(r => r.status === 'EXECUTED') ?? rfqs.data[0];
+    if (rfqId || !rfqs.rows.length) return;
+    const preferred = rfqs.rows.find(r => r.status === 'EXECUTED') ?? rfqs.rows[0];
     navigate(`/replay/${preferred.id}`, { replace: true });
-  }, [navigate, rfqId, rfqs.data]);
+  }, [navigate, rfqId, rfqs.rows]);
 
   if (replay.isError) return <RequestError error={replay.error} />;
   const rfq = replay.data?.rfq ?? {};
@@ -178,7 +178,6 @@ export function EventReplay() {
   const phaseOrder = replay.data?.phase_order ?? ['RFQ', 'QUOTES_RECEIVED', 'EXECUTION', 'ANALYTICS', 'AUDIT'];
   const phaseCounts = Object.fromEntries(phaseOrder.map((phase: string) => [phase, events.filter((event: AnyRecord) => event.phase === phase).length]));
 
-  if (rfqs.isError) return <RequestError error={rfqs.error} />;
   return (
     <>
       <section className="metric-grid">
@@ -189,10 +188,12 @@ export function EventReplay() {
       </section>
       <div className="grid-12 replay" style={{ flex: 1, minHeight: 590 }}>
         <section className="panel-low" style={{ gridColumn: 'span 3', overflow: 'auto' }}>
-          <div className="panel-header"><span className="label">Replay Source</span><span className="mono">{rfqs.data?.length ?? 0} RFQS</span></div>
+          <div className="panel-header"><span className="label">Replay Source</span></div>
+          <HistoryTools history={rfqs} />
+          {rfqs.query.isSuccess && !rfqs.rows.length && <div className="empty">No matching RFQs.</div>}
           <table className="table">
             <thead><tr><th>RFQ</th><th>Status</th><th>Bond</th></tr></thead>
-            <tbody>{rfqs.data?.map(row => (
+            <tbody>{rfqs.rows.map(row => (
               <tr key={row.id} onClick={() => navigate(`/replay/${row.id}`)} style={{ cursor: 'pointer', background: row.id === rfqId ? 'var(--surface)' : undefined }}>
                 <td><Link to={`/replay/${row.id}`} className="mono" onClick={event => event.stopPropagation()} style={{ color: 'var(--blue-soft)' }}>{shortId(row.id)}</Link></td>
                 <td><span className={`badge ${statusTone(row.status)}`}>{row.status}</span></td>
