@@ -49,7 +49,9 @@
 
 ## Visual tour
 
-The [browser test](frontend/e2e/workstation.spec.ts) captures these screens from a running Compose stack. Click any image for the full view. The [capture notes](docs/screenshots/README.md) identify the build and the [original design mockups](docs/reference/stitch_institutional_rfq_trading_workstation).
+Press **⌘K** or **Ctrl+K** to find a page or open a bond ticket. Use the arrow keys on the Treasury curve to inspect each tenor. On the quote board, **Est. cost vs best** shows the dollar difference before you trade.
+
+The [browser test](frontend/e2e/workstation.spec.ts) captured these screens from the running app. Click any image for the full view. The [capture notes](docs/screenshots/README.md) identify the build and the [original design mockups](docs/reference/stitch_institutional_rfq_trading_workstation).
 
 | 01 · Find a bond | 02 · Invite dealers |
 | --- | --- |
@@ -61,7 +63,7 @@ The [browser test](frontend/e2e/workstation.spec.ts) captures these screens from
 
 ## What did the faster quote cost?
 
-In this [recorded browser run](https://github.com/Taz33m/BondWorks/actions/runs/53189711954), JPM responded first. Citi offered a better price shortly afterward. On a $5 million Treasury buy, selecting JPM cost **$1,061.85** more. Bond prices are quoted per $100 of face value.
+On the [quote board above](docs/screenshots/02-live-rfq-blotter.png), JPM responded first. Citi offered a better price shortly afterward. On a $5 million Treasury buy, selecting JPM cost **$1,061.85** more. Bond prices are quoted per $100 of face value.
 
 ```text
 (101.203878 − 101.182641) × 5,000,000 / 100 = 1,061.85
@@ -130,7 +132,7 @@ Spring Boot schedules dealer responses and recovers overdue invitations from Pos
 | Kafka is unavailable | A transactional outbox retries publication until acknowledgement. Redpanda receives events independently of pricing and replay. Consumers must tolerate duplicates. |
 | Quotes expire after execution | An [execution snapshot](backend/src/main/java/com/bondworks/execution/ExecutionEvidence.java) preserves eligible prices and costs. A separate ordered audit log records lifecycle events. |
 
-Java 21 and Spring Boot handle execution, PostgreSQL and Flyway manage state, and Redis caches quote boards. React and TypeScript power the workstation. Nginx serves the built frontend and proxies the API and WebSocket. See the [system diagram](docs/architecture.md) and [data model](docs/data-model.md).
+Java 21 and Spring Boot handle execution, PostgreSQL and Flyway manage state, and Redis caches quote boards. React and TypeScript power the workstation. [Rune](frontend/rune/README.md) draws the Treasury curve and session graphics through WebAssembly. Nginx serves the built frontend and proxies the API and WebSocket. See the [system diagram](docs/architecture.md) and [data model](docs/data-model.md).
 
 ## API surface
 

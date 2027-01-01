@@ -1,13 +1,13 @@
 # Workstation screenshots
 
-These are unedited Chromium captures from the [successful workstation job](https://github.com/Taz33m/BondWorks/actions/runs/53189711954) at [f3f7d72](https://github.com/Taz33m/BondWorks/commit/f3f7d72822ea5bcf248c90e1745a13f3799ae3fe). The test started the Compose stack, logged in as the demo trader and executed a simulated trade.
+These unedited Chromium captures show the [workstation at 74ee658](https://github.com/Taz33m/BondWorks/commit/74ee6582b787979397a273fd620c02ac76c94dbc). Playwright drove a local Vite production preview backed by Spring Boot, PostgreSQL and Redis. It logged in as the demo trader and executed the simulated trade below.
 
 | Screen | What to look for |
 | --- | --- |
 | [Desk overview](00-overview.png) | Compare dated rates and the 10Y minus 2Y slope |
 | [New RFQ](01-new-rfq-ticket.png) | See each scripted spread, planned delay and lifetime alongside the simulated prints |
-| [Quote board](02-live-rfq-blotter.png) | Five active offers, including the leading Citi price |
-| [Execution report](03-trade-analytics.png) | JPM fills at rank three. Its response took 322 ms against a programmed 286 ms |
+| [Quote board](02-live-rfq-blotter.png) | Compare the estimated dollar cost of five active offers against the leading Citi price |
+| [Execution report](03-trade-analytics.png) | JPM fills at rank three. Compare its observed response time with the programmed 286 ms delay |
 | [Audit log](04-audit-log.png) | The same RFQ, filtered by ID |
 | [Dealer performance](05-dealer-performance.png) | Compare responses per invitation, wins per quote and the 95th percentile of observed delays |
 
