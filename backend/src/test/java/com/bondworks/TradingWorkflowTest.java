@@ -15,11 +15,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.bondworks.cache.QuoteBoardCacheService;
 import com.bondworks.events.OutboxService;
+import com.bondworks.marketdata.MarketDataService;
 import com.bondworks.quotes.DealerSimulator;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -38,6 +41,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(properties = {
@@ -58,10 +62,57 @@ class TradingWorkflowTest {
 
   @Autowired MockMvc mvc;
   @Autowired DealerSimulator simulator;
+  @Autowired MarketDataService marketData;
   @Autowired JdbcTemplate jdbc;
   @Autowired ObjectMapper json;
   @Autowired TransactionTemplate transactions;
   @MockitoBean QuoteBoardCacheService cache;
+
+  @Test
+  @Transactional
+  void tapeUsesOnlyValidPrintsAvailableAtTheDecision() {
+    UUID bond = jdbc.queryForObject("SELECT id FROM bonds WHERE code = 'UST-10Y-2036'", UUID.class);
+    var time = Timestamp.from(Instant.parse("2020-01-01T12:00:00Z"));
+    jdbc.update("DELETE FROM market_prints WHERE bond_id = ?", bond);
+    jdbc.update("""
+        INSERT INTO market_prints (bond_id, price, quantity, side, printed_at, created_at)
+        SELECT ?::uuid, price, volume, 'BUY', ?::timestamptz + age * interval '1 second',
+               ?::timestamptz + arrival * interval '1 second'
+        FROM (VALUES (102, 300, 0, 0), (100, 100, -1800, -1800), (200, 100, -1801, -1801),
+                     (500, 100, 1, 0), (600, 100, -1, 1), (0, 200, -1, -1), (300, -1, -2, -2))
+                     AS data(price, volume, age, arrival)
+        """, bond, time, time);
+    var tape = marketData.benchmark(bond, time);
+    assertThat(tape.window()).isEqualTo("LAST_30_MINUTES");
+    assertThat(tape.printCount()).isEqualTo(2);
+    assertThat(tape.quantity()).isEqualByComparingTo("400");
+    assertThat(tape.vwap()).isEqualByComparingTo("101.5");
+    assertThat(tape.recentPrice()).isEqualByComparingTo("102");
+    assertThat(tape.latestAt()).isEqualTo(time);
+  }
+
+  @Test
+  @Transactional
+  void thinTapeUsesOnlyTheLastTenPrintsAndLeavesMissingPricesNull() {
+    UUID bond = jdbc.queryForObject("SELECT id FROM bonds WHERE code = 'UST-10Y-2036'", UUID.class);
+    var time = Timestamp.from(Instant.parse("2020-01-01T12:00:00Z"));
+    jdbc.update("DELETE FROM market_prints WHERE bond_id = ?", bond);
+    var empty = marketData.benchmark(bond, time);
+    assertThat(empty.window()).isEqualTo("NO_PRINTS");
+    assertThat(empty.vwap()).isNull();
+    assertThat(empty.recentPrice()).isNull();
+    assertThat(empty.printCount()).isZero();
+    jdbc.update("""
+        INSERT INTO market_prints (bond_id, price, quantity, side, printed_at, created_at)
+        SELECT ?::uuid, 100 + i, 100, 'SELL', ?::timestamptz - (30 + i) * interval '1 minute', ?::timestamptz
+        FROM generate_series(1, 11) AS i
+        """, bond, time, time);
+    var tape = marketData.benchmark(bond, time);
+    assertThat(tape.window()).isEqualTo("LAST_10_PRINTS");
+    assertThat(tape.printCount()).isEqualTo(10);
+    assertThat(tape.vwap()).isEqualByComparingTo("105.5");
+    assertThat(tape.recentPrice()).isEqualByComparingTo("101");
+  }
 
   @Test
   void competingExecutionsCreateOneTradeAndOneReport() throws Exception {
@@ -347,7 +398,7 @@ class TradingWorkflowTest {
   }
 
   @Test
-  @org.springframework.transaction.annotation.Transactional
+  @Transactional
   @SuppressWarnings("unchecked")
   void outboxWaitsForAcknowledgementAndRetriesFailedSends() {
     KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);

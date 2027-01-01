@@ -65,4 +65,10 @@ class ExecutionReport(BaseModel):
     cover_price: Decimal | None = None
     cover_distance_bps: Decimal | None = None
     tape_vwap: Decimal | None = None
+    tape_window: str | None = None
+    tape_print_count: int | None = None
+    tape_quantity: Decimal | None = None
+    recent_print_price: Decimal | None = None
+    last_print_at: AwareDatetime | None = None
+    execution_vs_tape_bps: Decimal | None = None
     missed_savings_usd: Decimal | None = None

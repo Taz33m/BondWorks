@@ -47,6 +47,9 @@ test('compare live quotes, explain a non-best fill, export evidence and trace it
   const record = JSON.parse(await readFile(await (await download).path(), 'utf8'));
   expect(record).toMatchObject({ simulated: true, rfq_id: rfq, dealer: 'JPM', reason_code: 'FASTER_RESPONSE',
     analytics: { selected_quote_rank: 3, missed_savings_usd: 1061.85 } });
+  expect(record.analytics.tape_print_count).toBeGreaterThan(0);
+  expect(Date.parse(record.analytics.last_print_at)).toBeLessThanOrEqual(Date.parse(record.executed_at));
+  await expect(page.getByText(/Latest print at/)).toContainText(record.analytics.tape_print_count + ' print');
   expect(record.quotes[2].quote_id).toBe(record.selected_quote_id);
   expect(record.quotes[0].dealer).toBe('CITI');
 

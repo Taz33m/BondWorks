@@ -42,6 +42,12 @@ function Benchmarks({ data }: { data: AnyRecord }) {
     <div className="panel-header"><h2>Benchmarks</h2></div>
     <dl className="benchmarks">{rows.map(([name,value]) => <div key={name}><dt>{name}</dt><dd className="mono">{value}</dd></div>)}</dl>
     <p className="explain">Cover is the best alternative to the selected quote. Tape prices are simulated.</p>
+    {data.tape_window === 'NO_PRINTS' && <p className="explain">No eligible prints at execution.</p>}
+    {data.tape_print_count > 0 && <p className="explain">
+      {data.tape_window === 'LAST_30_MINUTES' ? 'Last 30 minutes' : 'No prints in 30 minutes. Using up to 10 earlier prints'}
+      {' · '}{data.tape_print_count} {data.tape_print_count === 1 ? 'print' : 'prints'} · {money(data.tape_quantity, true)} face value
+      <br />Latest print at {utc(data.last_print_at)} UTC
+    </p>}
   </section>;
 }
 

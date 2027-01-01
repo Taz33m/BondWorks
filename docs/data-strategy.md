@@ -17,9 +17,8 @@ These inputs support the market status panel, benchmark yields, mid-yield assump
 Use TRACE-like prints for execution analytics:
 
 - `market_prints`
-- execution vs last print
+- latest print price and time
 - execution vs tape VWAP
-- execution vs recent high/low
 
 V1 uses simulated prints labeled `SIM_TRACE`. FINRA ingestion is deferred until credentials and redistribution terms are clear.
 
@@ -29,7 +28,9 @@ Tape VWAP:
 tape_vwap = sum(price_i * quantity_i) / sum(quantity_i)
 ```
 
-The backend uses the last 30 minutes of prints for the same bond, then falls back to the last 10 prints.
+The benchmark includes positive prices and quantities for the same bond. Both the print timestamp and its recorded arrival must be at or before execution. The 30-minute window includes both endpoints. When that window is empty, the calculation uses up to ten older prints, ordered by print time and then ID descending.
+
+Each new report freezes the window (`LAST_30_MINUTES`, `LAST_10_PRINTS` or `NO_PRINTS`), sample size, total face value and latest print time. Missing tape prices and price comparisons remain null. Reports created before this metadata was introduced retain their original values.
 
 ## Layer 3: Simulated Proprietary Microstructure
 

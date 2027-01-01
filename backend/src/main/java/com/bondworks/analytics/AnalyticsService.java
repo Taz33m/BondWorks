@@ -6,6 +6,7 @@ import com.bondworks.common.Numbers;
 import org.springframework.http.HttpStatus;
 import com.bondworks.marketdata.MarketDataService;
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -72,8 +73,8 @@ public class AnalyticsService {
         : side.equals("BUY")
             ? coverPrice.subtract(executionPrice).max(BigDecimal.ZERO).divide(HUNDRED).multiply(quantity)
             : executionPrice.subtract(coverPrice).max(BigDecimal.ZERO).divide(HUNDRED).multiply(quantity);
-    BigDecimal recentPrint = marketDataService.recentPrint((UUID) trade.get("bond_id"));
-    BigDecimal tapeVwap = marketDataService.tapeVwap((UUID) trade.get("bond_id"));
+    var tape = marketDataService.benchmark((UUID) trade.get("bond_id"), (Timestamp) trade.get("executed_at"));
+    BigDecimal tapeVwap = tape.vwap();
     BigDecimal executionVsTape = tapeVwap == null
         ? null
         : side.equals("BUY")
@@ -91,9 +92,10 @@ public class AnalyticsService {
           trade_id, best_quote_id, cover_quote_id, selected_quote_rank, competition_status,
           slippage_bps, spread_paid_bps, quote_dispersion_bps, response_latency_ms, time_to_execute_ms,
           missed_savings_usd, cover_price, cover_distance_bps, price_improvement_vs_cover_usd,
-          recent_print_price, tape_vwap, execution_vs_tape_bps
+          recent_print_price, tape_vwap, execution_vs_tape_bps,
+          tape_window, tape_print_count, tape_quantity, last_print_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         tradeId,
         best == null ? null : best.get("id"),
@@ -109,9 +111,10 @@ public class AnalyticsService {
         Numbers.scale(coverPrice, 6),
         Numbers.scale(coverDistance, 6),
         Numbers.scale(improvementVsCover, 2),
-        Numbers.scale(recentPrint, 6),
+        Numbers.scale(tape.recentPrice(), 6),
         Numbers.scale(tapeVwap, 6),
-        Numbers.scale(executionVsTape, 6));
+        Numbers.scale(executionVsTape, 6),
+        tape.window(), tape.printCount(), tape.quantity(), tape.latestAt());
     auditService.record("ANALYTICS_GENERATED", "TRADE", tradeId, null, Map.of(
         "selected_quote_rank", selectedRank,
         "competition_status", competitionStatus,
