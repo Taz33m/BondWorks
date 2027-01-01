@@ -10,10 +10,7 @@ import time
 from collections import Counter
 from uuid import uuid4
 
-import httpx
-
 from bondworks import Client
-
 
 if __package__:
     from .verify_evidence import require, verify_snapshot
@@ -25,20 +22,19 @@ def main() -> None:
     port = int(os.getenv("BACKEND_PORT", "8080"))
     base = f"http://127.0.0.1:{port}"
     key = os.getenv("BONDWORKS_DEMO_API_KEY", "demo-bondworks-local-key")
-    with Client(api_key=key, base_url=base) as client, httpx.Client(
-        base_url=base + "/api/", headers={"X-API-Key": key}, timeout=15
-    ) as api:
-        bonds = api.get("bonds").raise_for_status().json()
-        dealers = api.get("dealers").raise_for_status().json()
+    with Client(api_key=key, base_url=base) as client:
+        bonds = client.list_bonds()
+        dealers = client.list_dealers()
         require(len(bonds) == 25 and len(dealers) == 7, "Expected the 25-bond, 7-dealer seed")
         requests = []
         for bond in bonds:
             for side in ("BUY", "SELL"):
-                params = {"bond_id": bond["id"], "side": side, "quantity": 5_000_000}
-                panel = api.get("rfqs/recommendations", params=params).raise_for_status().json()
-                require({d["id"] for d in panel} == {d["id"] for d in dealers}, bond["code"])
+                panel = client.recommendations(bond.id, side=side, quantity=5_000_000)
+                require({d.id for d in panel} == {d.id for d in dealers}, bond.code)
+                require(all(0 <= d.score <= 100 and d.size_premium_bps == 0 for d in panel), bond.code)
+                require(all(d.scripted == (bond.code == "UST-10Y-2036") for d in panel), bond.code)
                 requests.append(client.create_rfq(
-                    bond_code=bond["code"], side=side, dealers=[d["code"] for d in panel],
+                    bond_code=bond.code, side=side, dealers=[d.code for d in panel],
                     time_in_force_seconds=90,
                 ))
         # Let slower dealers respond to the final RFQ before executing the batch.
@@ -69,7 +65,7 @@ def main() -> None:
 
         print(f"Verified {len(requests)} trades, retries, execution snapshots and replays")
         print("Dealer  BUY  SELL")
-        for dealer in sorted(d["code"] for d in dealers):
+        for dealer in sorted(d.code for d in dealers):
             print(f"{dealer:6} {wins['BUY', dealer]:3} {wins['SELL', dealer]:5}")
         require(len({dealer for _, dealer in wins}) > 1, "One dealer won every RFQ")
 

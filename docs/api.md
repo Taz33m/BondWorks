@@ -10,6 +10,20 @@
 
 Use the returned token in `Authorization: Bearer <token>`. The local SDK sends `X-API-Key` with the configured demo trader key. `GET /api/auth/me` returns the current user’s ID, email, name, and role.
 
+## Browse the market in Python
+
+`list_bonds()` and `list_dealers()` return typed catalog entries. Use a bond ID to preview the same dealer ranking and size premiums as the workstation. This example makes only read requests.
+
+```python
+from decimal import Decimal
+from bondworks import Client
+
+with Client() as desk:
+    bond = next(b for b in desk.list_bonds() if b.code == "TX-2033")
+    for dealer in desk.recommendations(bond.id, side="SELL", quantity=Decimal("15000000.50")):
+        print(dealer.code, dealer.score, dealer.size_premium_bps, dealer.rationale)
+```
+
 ## RFQ
 
 `GET /api/rfqs/recommendations?bond_id={uuid}&side=BUY&quantity=5000000` returns the ranked dealer list. The scores use sector history when available, then all-sector history or the dealer profile.

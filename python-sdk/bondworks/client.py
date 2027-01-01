@@ -10,7 +10,9 @@ from uuid import uuid4
 import httpx
 
 from .exceptions import BondWorksApiError
-from .models import AuditEvent, ExecutionReport, LiveBoard, Quote, QuoteList, Replay, Rfq, Trade
+from .models import (
+    AuditEvent, Bond, Dealer, ExecutionReport, LiveBoard, Quote, QuoteList, Recommendation, Replay, Rfq, Trade,
+)
 
 
 class Client:
@@ -30,6 +32,19 @@ class Client:
 
     def __exit__(self, exc_type, exc, traceback) -> None:
         self.close()
+
+    def list_bonds(self) -> list[Bond]:
+        return [Bond.model_validate(row) for row in self._request("GET", "/api/bonds")]
+
+    def list_dealers(self) -> list[Dealer]:
+        return [Dealer.model_validate(row) for row in self._request("GET", "/api/dealers")]
+
+    def recommendations(
+        self, bond_id: str, *, side: str = "BUY", quantity: int | Decimal = 5_000_000
+    ) -> list[Recommendation]:
+        params = {"bond_id": bond_id, "side": side.upper(), "quantity": str(quantity)}
+        rows = self._request("GET", "/api/rfqs/recommendations", params=params)
+        return [Recommendation.model_validate(row) for row in rows]
 
     def cancel_rfq(self, rfq_id: str) -> Rfq:
         return Rfq.model_validate(self._request("POST", f"/api/rfqs/{rfq_id}/cancel"))

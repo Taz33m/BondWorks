@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
@@ -126,3 +126,44 @@ class Replay(BaseModel):
     rfq: Rfq
     events: list[ReplayEvent]
     phase_order: list[str]
+
+
+class Bond(BaseModel):
+    id: str
+    code: str
+    ticker: str
+    issuer: str
+    coupon: Decimal
+    maturity_date: date
+    sector: str
+    rating: str | None
+    currency: str
+    face_value: Decimal
+    mid_price: Decimal
+    mid_yield: Decimal | None
+
+
+class Dealer(BaseModel):
+    id: str
+    code: str
+    name: str
+    personality: str
+    avg_latency_ms: int
+    base_spread_bps: Decimal
+    response_probability: Decimal
+    size_capacity: Decimal
+    aggressiveness: Decimal
+
+
+class Recommendation(BaseModel):
+    id: str
+    code: str
+    name: str
+    score: int
+    stance: str
+    rationale: str
+    scripted: bool
+    inventory_fit: Decimal
+    response_rate: Decimal
+    capacity_weight: Decimal
+    size_premium_bps: Decimal
