@@ -28,6 +28,7 @@ public class ExecutionService {
   private final RfqGuard guard;
   private final ObjectMapper objectMapper;
   private final AnalyticsService analyticsService;
+  private final ExecutionEvidence evidence;
   private final AuditService auditService;
   private final OutboxService outboxService;
   private final RfqMessagingService messagingService;
@@ -38,6 +39,7 @@ public class ExecutionService {
       RfqGuard guard,
       ObjectMapper objectMapper,
       AnalyticsService analyticsService,
+      ExecutionEvidence evidence,
       AuditService auditService,
       OutboxService outboxService,
       RfqMessagingService messagingService,
@@ -46,6 +48,7 @@ public class ExecutionService {
     this.guard = guard;
     this.objectMapper = objectMapper;
     this.analyticsService = analyticsService;
+    this.evidence = evidence;
     this.auditService = auditService;
     this.outboxService = outboxService;
     this.messagingService = messagingService;
@@ -105,6 +108,11 @@ public class ExecutionService {
       throw new ApiException(HttpStatus.CONFLICT, "QUOTE_EXPIRED", "Quote is expired");
     }
     Map<String, Object> bestQuote = rankedQuotes.getFirst();
+    if (request.containsKey("expected_best_quote_id")
+        && !bestQuote.get("id").toString().equals(request.get("expected_best_quote_id"))) {
+      throw new ApiException(HttpStatus.CONFLICT, "BEST_QUOTE_CHANGED",
+          "The best quote changed. Review the latest prices before executing.");
+    }
     boolean selectedBest = rank == 1;
     String reasonCode = stringOrNull(request.get("reason_code"));
     String reasonText = stringOrNull(request.get("reason_text"));
@@ -112,9 +120,11 @@ public class ExecutionService {
       throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "BEST_EXECUTION_RATIONALE_REQUIRED", "A best-execution rationale is required when executing a non-best quote");
     }
 
+    // Ranking and execution share one database timestamp. This is the moment
+    // at which the locked RFQ and selected quote were both executable.
     UUID tradeId = jdbc.queryForObject("""
         INSERT INTO trades (rfq_id, quote_id, bond_id, dealer_id, user_id, side, quantity, execution_price, execution_yield, settlement_date, executed_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, statement_timestamp())
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         RETURNING id
         """, UUID.class,
         rfqId,
@@ -126,12 +136,13 @@ public class ExecutionService {
         rfq.get("quantity"),
         selected.get("price"),
         selected.get("yield_value"),
-        rfq.get("settlement_date"));
+        rfq.get("settlement_date"), bestQuote.get("decision_time"));
 
     jdbc.update("UPDATE rfqs SET status = 'EXECUTED' WHERE id = ?", rfqId);
     jdbc.update("UPDATE quotes SET status = 'EXECUTED' WHERE id = ?", quoteId);
     jdbc.update("UPDATE quotes SET status = 'INACTIVE' WHERE rfq_id = ? AND id <> ? AND status = 'ACTIVE'", rfqId, quoteId);
 
+    guard.clearSchedule(rfqId);
     if (!selectedBest) {
       jdbc.update("""
           INSERT INTO execution_rationales (trade_id, selected_quote_id, best_quote_id, reason_code, reason_text, created_by)
@@ -150,6 +161,7 @@ public class ExecutionService {
         "rfq_id", rfqId, "quote_id", quoteId, "dealer_id", selected.get("dealer_id")));
     outboxService.enqueue("trade.executed", tradeId, Map.of("trade_id", tradeId, "rfq_id", rfqId, "quote_id", quoteId));
     Map<String, Object> analytics = analyticsService.generate(tradeId, rankedQuotes, rank);
+    evidence.capture(tradeId, rankedQuotes, analytics);
     AfterCommit.run(() -> messagingService.status(rfqId, Map.of("event_type", "QUOTE_EXECUTED", "rfq_id", rfqId, "quote_id", quoteId, "trade_id", tradeId, "status", "EXECUTED")));
 
     Map<String, Object> response = new LinkedHashMap<>();
@@ -201,7 +213,7 @@ public class ExecutionService {
 
   private List<Map<String, Object>> rankedExecutableQuotes(UUID rfqId, String side) {
     return jdbc.queryForList("""
-        SELECT q.*, d.code AS dealer
+        SELECT q.*, d.code AS dealer, statement_timestamp() AS decision_time
         FROM quotes q
         JOIN dealers d ON d.id = q.dealer_id
         JOIN rfqs r ON r.id = q.rfq_id
@@ -225,6 +237,9 @@ public class ExecutionService {
       stable.put("quote_id", request.get("quote_id"));
       stable.put("reason_code", request.get("reason_code"));
       stable.put("reason_text", request.get("reason_text"));
+      if (request.containsKey("expected_best_quote_id")) {
+        stable.put("expected_best_quote_id", request.get("expected_best_quote_id"));
+      }
       byte[] bytes = objectMapper.writeValueAsBytes(stable);
       byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
       StringBuilder sb = new StringBuilder();

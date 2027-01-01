@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.bondworks.cache.QuoteBoardCacheService;
 import com.bondworks.events.OutboxService;
+import com.bondworks.quotes.DealerSimulator;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -56,6 +57,7 @@ class TradingWorkflowTest {
   }
 
   @Autowired MockMvc mvc;
+  @Autowired DealerSimulator simulator;
   @Autowired JdbcTemplate jdbc;
   @Autowired ObjectMapper json;
   @Autowired TransactionTemplate transactions;
@@ -369,6 +371,68 @@ class TradingWorkflowTest {
     success.complete(mock(SendResult.class));
     assertThat(jdbc.queryForObject(state, String.class, key.toString())).isEqualTo("PUBLISHED");
     assertThat(jdbc.queryForObject("SELECT attempts FROM outbox_events WHERE event_key = ?", Integer.class, key.toString())).isEqualTo(2);
+  }
+
+  @Test
+  void quoteSnapshotExcludesExpiredQuotesAndPreservesTheActualCostAndRationale() throws Exception {
+    UUID rfq = openRfq("UST-10Y-2036", "BUY", List.of("CITI", "JPM", "GS"));
+    await().atMost(10, SECONDS).until(() -> quotes(rfq).size() == 3);
+    var ids = quotes(rfq);
+    jdbc.update("UPDATE quotes SET expires_at = clock_timestamp() WHERE id = ?", ids.get(1));
+    var result = execute(rfq, ids.getLast(), "snapshot");
+    assertThat(result.getStatus()).isEqualTo(200);
+    var tradeId = json.readTree(result.getContentAsString()).path("trade_id").asText();
+    var trade = read("/api/trades/" + tradeId);
+    var evidence = read("/api/trades/" + tradeId + "/evidence");
+    assertThat(evidence).isEqualTo(trade.path("evidence"));
+    assertThat(evidence.get("quotes").size()).isEqualTo(2);
+    assertThat(evidence.at("/quotes/0/quote_id").asText()).isEqualTo(ids.getFirst().toString());
+    assertThat(evidence.at("/quotes/1/cost_vs_best_usd").decimalValue()).isEqualByComparingTo("1061.85");
+    assertThat(evidence.at("/analytics/selected_quote_rank").asInt()).isEqualTo(2);
+    assertThat(evidence.get("reason_code").asText()).isEqualTo("SETTLEMENT_RELIABILITY");
+    assertThat(evidence.get("invited").asInt()).isEqualTo(3);
+    assertThat(evidence.get("simulated").asBoolean()).isTrue();
+    jdbc.update("UPDATE quotes SET expires_at = now() WHERE rfq_id = ?", rfq);
+    assertThat(read("/api/trades/" + tradeId + "/evidence")).isEqualTo(evidence);
+  }
+
+  @Test
+  void stalePriceConfirmationIsRejectedWithoutConsumingTheKey() throws Exception {
+    UUID rfq = openRfq("UST-10Y-2036", "BUY", List.of("CITI", "JPM"));
+    await().atMost(10, SECONDS).until(() -> quotes(rfq).size() == 2);
+    var ids = quotes(rfq);
+    mvc.perform(post("/api/rfqs/{id}/execute", rfq).header("X-API-Key", KEY)
+        .header("Idempotency-Key", "changed").contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsBytes(Map.of("quote_id", ids.getLast(), "expected_best_quote_id", ids.getLast(),
+            "reason_code", "FASTER_RESPONSE"))))
+        .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("BEST_QUOTE_CHANGED"));
+    assertThat(eventTypes(rfq)).doesNotContain("TRADE_CREATED");
+    assertThat(execute(rfq, ids.getFirst(), "changed").getStatus()).isEqualTo(200);
+  }
+
+  @Test
+  void historicalAndMissingTradesDoNotFabricateEvidence() throws Exception {
+    var id = jdbc.queryForObject("SELECT id FROM trades WHERE rfq_id='cccccccc-0000-0000-0000-000000000001'", UUID.class);
+    mvc.perform(get("/api/trades/{id}/evidence", id).header("X-API-Key", KEY))
+        .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("SNAPSHOT_UNAVAILABLE"));
+    mvc.perform(get("/api/trades/{id}/analytics", UUID.randomUUID()).header("X-API-Key", KEY))
+        .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("ANALYTICS_NOT_FOUND"));
+  }
+
+  @Test
+  void twoRecoveryWorkersAndATimerCannotDoubleQuote() throws Exception {
+    UUID rfq = openRfq("UST-10Y-2036", "BUY", List.of("BARC", "DB"));
+    assertThat(jdbc.update("""
+        UPDATE rfq_dealers SET response_due_at = now() - interval '2 seconds'
+        WHERE rfq_id = ? AND response_due_at IS NOT NULL
+        """, rfq)).isOne();
+    simulator.recoverOverdueResponses();
+    simulator.recoverOverdueResponses();
+    await().atMost(4, SECONDS).until(() -> quotes(rfq).size() == 1);
+    assertThat(jdbc.queryForObject("SELECT count(response_due_at) FROM rfq_dealers WHERE rfq_id = ?",
+        Integer.class, rfq)).isZero();
+    assertThat(eventTypes(rfq)).containsOnlyOnce("QUOTE_RECEIVED");
+    assertThat(execute(rfq, quotes(rfq).getFirst(), "recovered").getStatus()).isEqualTo(200);
   }
 
   private BigDecimal rate(int wins, int quotes) {

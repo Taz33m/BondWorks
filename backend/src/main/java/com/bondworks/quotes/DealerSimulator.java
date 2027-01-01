@@ -2,6 +2,7 @@ package com.bondworks.quotes;
 
 import com.bondworks.audit.AuditService;
 import com.bondworks.cache.QuoteBoardCacheService;
+import com.bondworks.common.AfterCommit;
 import com.bondworks.common.Numbers;
 import com.bondworks.events.OutboxService;
 import com.bondworks.websocket.RfqMessagingService;
@@ -15,6 +16,7 @@ import java.util.UUID;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -46,9 +48,8 @@ public class DealerSimulator {
     this.quoteBoardCacheService = quoteBoardCacheService;
   }
 
-  public void scheduleQuotes(UUID rfqId) {
-    List<Map<String, Object>> dealers = jdbc.queryForList("""
-        SELECT d.id AS dealer_id, d.code, d.avg_latency_ms, d.base_spread_bps,
+  private static final String DEALERS = """
+        SELECT rd.rfq_id, d.id AS dealer_id, d.code, d.avg_latency_ms, d.base_spread_bps,
                d.response_probability, r.time_in_force_seconds, b.code AS bond_code,
                CASE WHEN r.side = 'SELL' AND a.source = 'SIMULATED_INVENTORY'
                     THEN -a.inventory_adjustment_bps
@@ -58,16 +59,32 @@ public class DealerSimulator {
         JOIN bonds b ON b.id = r.bond_id
         JOIN dealers d ON d.id = rd.dealer_id
         LEFT JOIN dealer_axes a ON a.dealer_id = d.id AND a.bond_id = b.id
-        WHERE rd.rfq_id = ?
-        ORDER BY d.code
-        """, rfqId);
+        """;
 
-    for (Map<String, Object> dealer : dealers) {
+  public void planResponses(UUID rfqId) {
+    var dealers = jdbc.queryForList(DEALERS + " WHERE rd.rfq_id = ? ORDER BY d.code", rfqId);
+    for (var dealer : dealers) {
+      if (!shouldRespond(dealer)) continue;
       long latency = demoLatency(dealer);
-      if (!shouldRespond(dealer)) {
-        continue;
-      }
-      quoteScheduler.schedule(() -> createQuote(rfqId, dealer), latency, TimeUnit.MILLISECONDS);
+      jdbc.update("""
+          UPDATE rfq_dealers SET response_due_at = statement_timestamp() + (? * interval '1 millisecond')
+          WHERE rfq_id = ? AND dealer_id = ?
+          """, latency, rfqId, dealer.get("dealer_id"));
+      AfterCommit.run(() -> quoteScheduler.schedule(() -> createQuote(rfqId, dealer), latency, TimeUnit.MILLISECONDS));
+    }
+  }
+
+  // Local timers keep short delays responsive. The durable schedule handles
+  // process restarts and retries when the initial transaction failed.
+  @Scheduled(fixedDelay = 1000)
+  public void recoverOverdueResponses() {
+    var overdue = jdbc.queryForList(DEALERS + """
+        WHERE rd.response_due_at < statement_timestamp() - interval '250 milliseconds'
+          AND r.status IN ('OPEN','QUOTING') AND r.expires_at > statement_timestamp()
+        ORDER BY rd.response_due_at, rd.rfq_id, rd.dealer_id LIMIT 100
+        """);
+    for (var dealer : overdue) {
+      quoteScheduler.execute(() -> createQuote((UUID) dealer.get("rfq_id"), dealer));
     }
   }
 
@@ -91,6 +108,10 @@ public class DealerSimulator {
         FOR UPDATE OF r
         """, rfqId);
     if (rfqs.isEmpty()) return null;
+    if (jdbc.update("""
+        UPDATE rfq_dealers SET response_due_at = NULL, status = 'QUOTED'
+        WHERE rfq_id = ? AND dealer_id = ? AND response_due_at IS NOT NULL
+        """, rfqId, dealer.get("dealer_id")) != 1) return null;
     Map<String, Object> rfq = rfqs.getFirst();
     String rfqSide = String.valueOf(rfq.get("side"));
     BigDecimal mid = Numbers.bd(rfq.get("mid_price"));
@@ -101,7 +122,7 @@ public class DealerSimulator {
     BigDecimal yield = rfqSide.equals("BUY")
         ? midYield.subtract(delta.multiply(new BigDecimal("0.45")))
         : midYield.add(delta.multiply(new BigDecimal("0.45")));
-    int latency = (int) demoLatency(dealer);
+    int latency = Math.toIntExact(demoLatency(dealer));
     UUID dealerId = (UUID) dealer.get("dealer_id");
     String reason = quoteReason(dealer, rfqSide, spreadBps);
     // Use the database clock after acquiring the RFQ lock, including any time spent waiting.

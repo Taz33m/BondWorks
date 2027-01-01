@@ -88,7 +88,7 @@ public class RfqService {
         "bond_id", bondId, "side", side, "quantity", quantity, "time_in_force_seconds", tif));
     auditService.record("RFQ_SENT_TO_DEALERS", "RFQ", rfqId, user.id(), Map.of("dealer_count", dealerIds.size()));
     outboxService.enqueue("rfq.created", rfqId, Map.of("rfq_id", rfqId, "bond_id", bondId, "side", side, "quantity", quantity));
-    AfterCommit.run(() -> dealerSimulator.scheduleQuotes(rfqId));
+    dealerSimulator.planResponses(rfqId);
     AfterCommit.run(() -> messagingService.status(rfqId, Map.of("event_type", "RFQ_OPENED", "rfq_id", rfqId, "status", "OPEN")));
     AfterCommit.run(() -> quoteBoardCacheService.cacheRfq(rfqId, "OPEN", tif));
     return get(rfqId);
@@ -100,6 +100,7 @@ public class RfqService {
                CASE WHEN r.status IN ('OPEN','QUOTING') AND r.expires_at <= statement_timestamp()
                     THEN 'EXPIRED' ELSE r.status END AS status,
                r.time_in_force_seconds, r.settlement_date,
+               (SELECT t.id FROM trades t WHERE t.rfq_id = r.id) AS trade_id,
                r.created_at, r.expires_at,
                b.id AS bond_id, b.code AS bond_code, b.ticker, b.issuer, b.sector, b.rating,
                b.mid_price, b.mid_yield
@@ -169,6 +170,7 @@ public class RfqService {
     if ("CANCELLED".equals(rfq.get("status"))) return get(rfqId);
     jdbc.update("UPDATE rfqs SET status = 'CANCELLED' WHERE id = ?", rfqId);
     jdbc.update("UPDATE quotes SET status = 'INACTIVE' WHERE rfq_id = ? AND status = 'ACTIVE'", rfqId);
+    guard.clearSchedule(rfqId);
     auditService.record("RFQ_CANCELLED", "RFQ", rfqId, user.id(), Map.of("status", "CANCELLED"));
     outboxService.enqueue("rfq.cancelled", rfqId, Map.of("rfq_id", rfqId, "status", "CANCELLED"));
     AfterCommit.run(() -> messagingService.status(rfqId, Map.of("event_type", "RFQ_CANCELLED", "rfq_id", rfqId, "status", "CANCELLED")));
@@ -202,6 +204,7 @@ public class RfqService {
         AfterCommit.run(() -> quoteBoardCacheService.removeQuote(rfqId, quoteId));
       }
       if (jdbc.update("UPDATE rfqs SET status = 'EXPIRED' WHERE id = ? AND expires_at <= now()", rfqId) == 1) {
+        guard.clearSchedule(rfqId);
         auditService.record("RFQ_EXPIRED", "RFQ", rfqId, null, Map.of("status", "EXPIRED"));
         outboxService.enqueue("rfq.expired", rfqId, Map.of("rfq_id", rfqId, "status", "EXPIRED"));
         AfterCommit.run(() -> messagingService.status(rfqId, Map.of("event_type", "RFQ_EXPIRED", "rfq_id", rfqId, "status", "EXPIRED")));

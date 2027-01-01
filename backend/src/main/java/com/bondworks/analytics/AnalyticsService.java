@@ -1,7 +1,9 @@
 package com.bondworks.analytics;
 
 import com.bondworks.audit.AuditService;
+import com.bondworks.common.ApiException;
 import com.bondworks.common.Numbers;
+import org.springframework.http.HttpStatus;
 import com.bondworks.marketdata.MarketDataService;
 import java.math.BigDecimal;
 import java.util.List;
@@ -119,7 +121,7 @@ public class AnalyticsService {
   }
 
   public Map<String, Object> getForTrade(UUID tradeId) {
-    return jdbc.queryForList("""
+    var rows = jdbc.queryForList("""
         SELECT a.*, bq.price AS best_quote_price, bd.code AS best_quote_dealer,
                cq.price AS cover_quote_price, cd.code AS cover_quote_dealer
         FROM execution_analytics a
@@ -128,6 +130,8 @@ public class AnalyticsService {
         LEFT JOIN quotes cq ON cq.id = a.cover_quote_id
         LEFT JOIN dealers cd ON cd.id = cq.dealer_id
         WHERE a.trade_id = ?
-        """, tradeId).getFirst();
+        """, tradeId);
+    if (rows.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "ANALYTICS_NOT_FOUND", "Trade analytics unavailable");
+    return rows.getFirst();
   }
 }

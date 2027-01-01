@@ -83,8 +83,11 @@ class Client:
         reason_text: str | None = None,
         *,
         idempotency_key: str | None = None,
+        expected_best_quote_id: str | None = None,
     ) -> Trade:
         payload = {"quote_id": quote_id}
+        if expected_best_quote_id is not None:
+            payload["expected_best_quote_id"] = expected_best_quote_id
         if reason_code:
             payload["reason_code"] = reason_code
             payload["reason_text"] = reason_text or ""
@@ -94,7 +97,10 @@ class Client:
     def execute_best_quote(self, rfq_id: str, rfq_side: str | None = None) -> Trade:
         side = self.get_rfq(rfq_id).side if rfq_side is None else rfq_side
         quote = self.get_quotes(rfq_id).best_by_price(side)
-        return self.execute_quote(rfq_id, quote.id)
+        return self.execute_quote(rfq_id, quote.id, expected_best_quote_id=quote.id)
+
+    def get_execution_evidence(self, trade_id: str) -> dict:
+        return self._request("GET", f"/api/trades/{trade_id}/evidence")
 
     def get_execution_report(self, trade_id: str) -> ExecutionReport:
         return ExecutionReport.model_validate(self._request("GET", f"/api/trades/{trade_id}/analytics"))

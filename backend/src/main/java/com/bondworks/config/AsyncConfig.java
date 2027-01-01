@@ -12,7 +12,7 @@ public class AsyncConfig {
   @Bean
   ThreadPoolTaskScheduler taskScheduler() {
     var scheduler = new ThreadPoolTaskScheduler();
-    scheduler.setPoolSize(2);
+    scheduler.setPoolSize(3);
     scheduler.setThreadNamePrefix("lifecycle-");
     return scheduler;
   }

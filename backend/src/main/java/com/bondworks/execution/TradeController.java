@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,10 +18,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class TradeController {
   private final JdbcTemplate jdbc;
   private final AnalyticsService analyticsService;
+  private final ExecutionEvidence evidence;
 
-  public TradeController(JdbcTemplate jdbc, AnalyticsService analyticsService) {
+  public TradeController(JdbcTemplate jdbc, AnalyticsService analyticsService, ExecutionEvidence evidence) {
     this.jdbc = jdbc;
     this.analyticsService = analyticsService;
+    this.evidence = evidence;
   }
 
   @GetMapping
@@ -55,7 +58,15 @@ public class TradeController {
     }
     Map<String, Object> trade = rows.getFirst();
     trade.put("analytics", analyticsService.getForTrade(id));
+    trade.put("evidence", evidence.find(id));
     return trade;
+  }
+
+  @GetMapping(value = "/{id}/evidence", produces = "application/json")
+  ResponseEntity<String> evidence(@PathVariable UUID id) {
+    return ResponseEntity.ok()
+        .header("Content-Disposition", "attachment; filename=bondworks-" + id + ".json")
+        .body(evidence.download(id));
   }
 
   @GetMapping("/{id}/analytics")

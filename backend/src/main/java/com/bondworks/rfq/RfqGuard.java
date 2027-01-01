@@ -16,6 +16,10 @@ public class RfqGuard {
     this.jdbc = jdbc;
   }
 
+  public void clearSchedule(UUID rfqId) {
+    jdbc.update("UPDATE rfq_dealers SET response_due_at = NULL WHERE rfq_id = ? AND response_due_at IS NOT NULL", rfqId);
+  }
+
   /** Call in a transaction, always before locking a quote. */
   public Map<String, Object> lock(UUID id, CurrentUser user) {
     var rows = jdbc.queryForList("""
