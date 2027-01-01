@@ -41,6 +41,7 @@ def main() -> None:
         require(len(bonds) == 25 and len(dealers) == 7, "Expected the 25-bond, 7-dealer seed")
         requests = []
         previews = {}
+        scripts = {}
         for bond in bonds:
             preview = client.tape_preview(bond.id)
             require(preview.tape_print_count == len(preview.tape_prints) > 0, bond.code)
@@ -51,6 +52,9 @@ def main() -> None:
                 require({d.id for d in panel} == {d.id for d in dealers}, bond.code)
                 require(all(0 <= d.score <= 100 and d.size_premium_bps == 0 for d in panel), bond.code)
                 require(all(d.scripted == (bond.code == "UST-10Y-2036") for d in panel), bond.code)
+                require(all((d.script is not None) == d.scripted for d in panel), bond.code)
+                if bond.code == "UST-10Y-2036":
+                    scripts[side] = {d.code: d.script for d in panel if d.script.responds}
                 requests.append(client.create_rfq(
                     bond_code=bond.code, side=side, dealers=[d.code for d in panel],
                     time_in_force_seconds=90,
@@ -61,6 +65,13 @@ def main() -> None:
         for rfq in requests:
             board = client.get_board(rfq.id)
             require(board.is_open and board.side == rfq.side, rfq.id)
+            if rfq.bond_code == "UST-10Y-2036":
+                plans = scripts[rfq.side]
+                require({q.dealer for q in board.quotes} == plans.keys(), "scripted dealer set mismatch")
+                for quote in board.quotes:
+                    plan = plans[quote.dealer]
+                    require((quote.spread_bps, quote.latency_ms) == (plan.spread_bps, plan.delay_ms),
+                            f"{quote.dealer}: spread or delay differs from ticket")
             best = board.best_quote()
             retry_key = str(uuid4())
             trade = client.execute_quote(rfq.id, best.id, idempotency_key=retry_key, expected_best_quote_id=best.id)

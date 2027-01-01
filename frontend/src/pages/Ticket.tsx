@@ -9,6 +9,14 @@ import { Metric, RequestError } from '../shared';
 
 const demoBondCode = 'UST-10Y-2036';
 
+type Schedule = { responds: false } | { responds: true; delay_ms: number; spread_bps: number; ttl_seconds: number | null };
+
+function PlannedQuote({ script, side }: { script: Schedule; side: string }) {
+  if (!script.responds) return <span className="mono">No response</span>;
+  const lifetime = script.ttl_seconds ? script.ttl_seconds + 's lifetime' : 'until RFQ expiry';
+  return <span className="mono">{script.delay_ms} ms · {script.spread_bps.toFixed(1)} bps {side === 'BUY' ? 'offer' : 'bid'} · {lifetime}</span>;
+}
+
 export function NewRfq() {
   const navigate = useNavigate();
   const [side, setSide] = useState('BUY');
@@ -32,6 +40,7 @@ export function NewRfq() {
     queryFn: () => api.recommendations(selectedBond!.id, side, quantity!),
     enabled: Boolean(selectedBond?.id) && validSize
   });
+  const hasScript = recs.data?.some(rec => rec.scripted);
   const effectiveDealers = (recs.data ?? [])
     .map(dealer => dealer.id as string)
     .filter(id => selectedDealers === null || selectedDealers.includes(id));
@@ -102,7 +111,7 @@ export function NewRfq() {
                 <span className="mono" style={{ fontSize: 11, color: 'var(--blue-soft)' }}>{effectiveDealers.length} SELECTED · TIF {tif}s</span>
               </div>
               <table className="table">
-                <thead><tr><th>Dealer</th><th>Score</th><th>Inventory and history</th><th>Invite</th></tr></thead>
+                <thead><tr><th>Dealer</th><th>{hasScript ? 'History' : 'Score'}</th><th>{hasScript ? 'Scripted responses' : 'Inventory and history'}</th><th>Invite</th></tr></thead>
                 <tbody>
                   {!validSize && <tr><td colSpan={4}>Enter a positive dollar amount with up to two decimal places.</td></tr>}
                   {validSize && recs.isPending && <tr><td colSpan={4}>Loading dealers…</td></tr>}
@@ -112,7 +121,7 @@ export function NewRfq() {
                     <tr key={rec.id}>
                       <td className="mono" style={{ width: 70, color: 'var(--text)' }}>{rec.code}</td>
                       <td className="mono" title="Dealer score out of 100" style={{ width: 70, color: Number(rec.score) >= 85 ? 'var(--green)' : 'var(--blue-soft)' }}>{rec.score}</td>
-                      <td>{rec.rationale}
+                      <td>{rec.script ? <PlannedQuote script={rec.script} side={side} /> : rec.rationale}
                         {rec.size_premium_bps > 0 && <div className="mono">+{Number(rec.size_premium_bps).toFixed(2)} bps for size</div>}
                       </td>
                       <td className="right">

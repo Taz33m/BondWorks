@@ -37,10 +37,8 @@ public class DealerService {
         ), candidates AS (
           SELECT d.id, d.code, d.name, d.personality, d.avg_latency_ms,
                  COALESCE(a.stance, 'NEUTRAL') AS stance,
-                 b.code = 'UST-10Y-2036' AS scripted, d.size_capacity AS profile_capacity,
-                 CASE WHEN b.code = 'UST-10Y-2036' AND d.code = 'DB' THEN 'Scripted demo · No response'
-                      WHEN b.code = 'UST-10Y-2036' THEN 'Scripted demo · Fixed spread'
-                      ELSE COALESCE(a.description, 'Neutral inventory') END ||
+                 b.code = ? AND d.code = ANY (?::text[]) AS scripted, d.size_capacity AS profile_capacity,
+                 COALESCE(a.description, 'Neutral inventory') ||
                    CASE WHEN s.dealer_id IS NOT NULL THEN ''
                         WHEN h.dealer_id IS NOT NULL THEN ' · All-sector history'
                         ELSE ' · Dealer profile' END AS rationale,
@@ -49,16 +47,16 @@ public class DealerService {
                  COALESCE(s.latency_score, h.latency_score, 0.5) AS latency_score,
                  COALESCE(s.sector_win_rate, h.win_rate, 0.5) AS sector_win_rate,
                  COALESCE(s.size_capacity, h.capacity, d.size_capacity) AS size_capacity,
-                 CASE WHEN b.code = 'UST-10Y-2036' THEN 0.5
-                      WHEN ? AND a.source = 'SIMULATED_INVENTORY' THEN 1 - a.inventory_fit_score
-                      ELSE COALESCE(a.inventory_fit_score, 0.55) END AS inventory_fit
+                 CASE WHEN ? AND a.source = 'SIMULATED_INVENTORY' THEN 1 - a.inventory_fit_score
+                      ELSE COALESCE(a.inventory_fit_score, 0.55) END AS profile_fit
           FROM dealers d
           JOIN bonds b ON b.id = ?
           LEFT JOIN dealer_statistics_snapshot s ON s.dealer_id = d.id AND s.sector = b.sector
           LEFT JOIN history h ON h.dealer_id = d.id
           LEFT JOIN dealer_axes a ON a.dealer_id = d.id AND a.bond_id = b.id
         ), weighted AS (
-          SELECT *, CASE WHEN scripted THEN 0 ELSE ?::numeric * 0.15 END AS size_weight_shift
+          SELECT *, CASE WHEN scripted THEN 0.5 ELSE profile_fit END AS inventory_fit,
+                 CASE WHEN scripted THEN 0 ELSE ?::numeric * 0.15 END AS size_weight_shift
           FROM candidates
         )
         SELECT *, ROUND(100 * (
@@ -67,11 +65,18 @@ public class DealerService {
         ), 0) AS score
         FROM weighted
         ORDER BY score DESC, code
-        """, "SELL".equalsIgnoreCase(side), bondId, SizeImpact.pressure(quantity));
+        """, ScriptedTreasury.BOND, ScriptedTreasury.dealerCodes(),
+        "SELL".equalsIgnoreCase(side), bondId, SizeImpact.pressure(quantity));
     if (rows.isEmpty() && !jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM bonds WHERE id = ?)", Boolean.class, bondId)) {
       throw new ApiException(HttpStatus.NOT_FOUND, "BOND_NOT_FOUND", "Bond not found");
     }
     for (var row : rows) {
+      row.remove("profile_fit");
+      if (Boolean.TRUE.equals(row.get("scripted"))) {
+        var script = ScriptedTreasury.lookup(ScriptedTreasury.BOND, row.get("code"));
+        row.put("script", script);
+        row.put("rationale", "Scripted demo · " + script.description(side));
+      }
       var capacity = Numbers.bd(row.remove("profile_capacity"));
       row.put("size_premium_bps", Boolean.TRUE.equals(row.get("scripted"))
           ? BigDecimal.ZERO : SizeImpact.premiumBps(quantity, capacity));

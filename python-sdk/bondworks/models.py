@@ -157,6 +157,13 @@ class Dealer(BaseModel):
     aggressiveness: Decimal
 
 
+class ScriptedResponse(BaseModel):
+    responds: bool
+    delay_ms: int | None = None
+    spread_bps: Decimal | None = None
+    ttl_seconds: int | None = None
+
+
 class Recommendation(BaseModel):
     id: str
     code: str
@@ -165,6 +172,7 @@ class Recommendation(BaseModel):
     stance: str
     rationale: str
     scripted: bool
+    script: ScriptedResponse | None = None
     inventory_fit: Decimal
     response_rate: Decimal
     capacity_weight: Decimal

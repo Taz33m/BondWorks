@@ -25,6 +25,8 @@ test('compare live quotes, explain a non-best fill, export evidence and trace it
   const preview = page.getByRole('region', { name: 'Simulated market tape' });
   await expect(preview).toContainText('VWAP');
   await expect(preview.getByRole('table')).toContainText('101.176000');
+  await expect(page.getByRole('row').filter({ hasText: 'BARC' })).toContainText('4800 ms · 12.0 bps offer · 3s lifetime');
+  await expect(page.getByRole('row').filter({ hasText: 'DB' })).toContainText('No response');
   await capture(page, '01-new-rfq-ticket');
   await page.getByRole('button', { name: 'Submit RFQ' }).click();
   await expect(page.getByRole('button', { name: 'Execute CITI' })).toBeVisible();

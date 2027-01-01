@@ -4,6 +4,7 @@ import com.bondworks.audit.AuditService;
 import com.bondworks.cache.QuoteBoardCacheService;
 import com.bondworks.common.AfterCommit;
 import com.bondworks.common.Numbers;
+import com.bondworks.dealers.ScriptedTreasury;
 import com.bondworks.dealers.SizeImpact;
 import com.bondworks.events.OutboxService;
 import com.bondworks.websocket.RfqMessagingService;
@@ -173,69 +174,47 @@ public class DealerSimulator {
     return quotePayload;
   }
 
+  private ScriptedTreasury schedule(Map<String, Object> dealer) {
+    return ScriptedTreasury.lookup(dealer.get("bond_code"), dealer.get("code"));
+  }
+
   private boolean shouldRespond(Map<String, Object> dealer) {
     String bondCode = String.valueOf(dealer.get("bond_code"));
     String code = String.valueOf(dealer.get("code"));
-    if (bondCode.equals("UST-10Y-2036") && code.equals("DB")) {
-      return false;
-    }
-    if (bondCode.equals("UST-10Y-2036")) {
-      return true;
-    }
+    var script = schedule(dealer);
+    if (script != null) return script.responds();
     BigDecimal probability = Numbers.bd(dealer.get("response_probability"));
     int deterministic = Math.abs((bondCode + code).hashCode() % 100);
     return deterministic < probability.multiply(new BigDecimal("100")).intValue();
   }
 
   private long demoLatency(Map<String, Object> dealer) {
-    String bondCode = String.valueOf(dealer.get("bond_code"));
-    String code = String.valueOf(dealer.get("code"));
-    if (bondCode.equals("UST-10Y-2036")) {
-      return switch (code) {
-        case "JPM" -> 286L;
-        case "CITI" -> 412L;
-        case "GS" -> 830L;
-        case "MS" -> 1200L;
-        case "BOFA" -> 1900L;
-        case "BARC" -> 4800L;
-        default -> 2600L;
-      };
-    }
+    var script = schedule(dealer);
+    if (script != null && script.responds()) return script.delayMs();
     long base = ((Number) dealer.get("avg_latency_ms")).longValue();
     return Math.max(100L, base + Math.abs(String.valueOf(dealer.get("code")).hashCode() % 350));
   }
 
   private int quoteTtlSeconds(Map<String, Object> dealer, int tif) {
-    if (String.valueOf(dealer.get("bond_code")).equals("UST-10Y-2036") && String.valueOf(dealer.get("code")).equals("BARC")) {
-      return 3;
-    }
-    return tif;
+    var script = schedule(dealer);
+    return script != null && script.ttlSeconds() != null ? script.ttlSeconds() : tif;
   }
 
   private BigDecimal spread(Map<String, Object> dealer, BigDecimal premium) {
+    var script = schedule(dealer);
+    if (script != null && script.responds()) return script.spreadBps();
     BigDecimal base = Numbers.bd(dealer.get("base_spread_bps"));
     BigDecimal sizePenalty = new BigDecimal("0.4").add(premium);
     BigDecimal volatilityPenalty = new BigDecimal("0.6");
     BigDecimal inventoryAdjustment = Numbers.bd(dealer.get("inventory_adjustment_bps"));
     BigDecimal modeled = base.add(sizePenalty).add(volatilityPenalty).add(inventoryAdjustment).max(BigDecimal.ONE);
-    if (String.valueOf(dealer.get("bond_code")).equals("UST-10Y-2036")) {
-      return switch (String.valueOf(dealer.get("code"))) {
-        case "CITI" -> new BigDecimal("5.7");
-        case "GS" -> new BigDecimal("6.5");
-        case "JPM" -> new BigDecimal("7.8");
-        case "MS" -> new BigDecimal("9.3");
-        case "BOFA" -> new BigDecimal("10.2");
-        case "BARC" -> new BigDecimal("12.0");
-        default -> modeled;
-      };
-    }
     return modeled;
   }
 
   private String quoteReason(Map<String, Object> dealer, String rfqSide, BigDecimal spread, BigDecimal premium) {
     String side = rfqSide.equals("BUY") ? "offer" : "bid";
     String quote = dealer.get("code") + " " + side + " on " + dealer.get("bond_code");
-    if ("UST-10Y-2036".equals(dealer.get("bond_code"))) {
+    if (schedule(dealer) != null) {
       return quote + " uses a scripted demo spread of " + spread + " bps.";
     }
     BigDecimal adjustment = Numbers.bd(dealer.get("inventory_adjustment_bps")).stripTrailingZeros();
