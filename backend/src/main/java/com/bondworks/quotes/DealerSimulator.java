@@ -4,6 +4,7 @@ import com.bondworks.audit.AuditService;
 import com.bondworks.cache.QuoteBoardCacheService;
 import com.bondworks.common.AfterCommit;
 import com.bondworks.common.Numbers;
+import com.bondworks.dealers.SizeImpact;
 import com.bondworks.events.OutboxService;
 import com.bondworks.websocket.RfqMessagingService;
 import java.math.BigDecimal;
@@ -50,7 +51,7 @@ public class DealerSimulator {
 
   private static final String DEALERS = """
         SELECT rd.rfq_id, d.id AS dealer_id, d.code, d.avg_latency_ms, d.base_spread_bps,
-               d.response_probability, r.time_in_force_seconds, b.code AS bond_code,
+               d.response_probability, d.size_capacity, r.time_in_force_seconds, b.code AS bond_code,
                CASE WHEN r.side = 'SELL' AND a.source = 'SIMULATED_INVENTORY'
                     THEN -a.inventory_adjustment_bps
                     ELSE COALESCE(a.inventory_adjustment_bps, 0) END AS inventory_adjustment_bps
@@ -116,7 +117,8 @@ public class DealerSimulator {
     String rfqSide = String.valueOf(rfq.get("side"));
     BigDecimal mid = Numbers.bd(rfq.get("mid_price"));
     BigDecimal midYield = Numbers.bd(rfq.get("mid_yield"));
-    BigDecimal spreadBps = spread(dealer, Numbers.bd(rfq.get("quantity")));
+    var premium = SizeImpact.premiumBps(Numbers.bd(rfq.get("quantity")), Numbers.bd(dealer.get("size_capacity")));
+    BigDecimal spreadBps = spread(dealer, premium);
     BigDecimal delta = mid.multiply(spreadBps).divide(TEN_THOUSAND, 8, RoundingMode.HALF_UP);
     BigDecimal price = rfqSide.equals("BUY") ? mid.add(delta) : mid.subtract(delta);
     BigDecimal yield = rfqSide.equals("BUY")
@@ -124,7 +126,7 @@ public class DealerSimulator {
         : midYield.add(delta.multiply(new BigDecimal("0.45")));
     int latency = Math.toIntExact(demoLatency(dealer));
     UUID dealerId = (UUID) dealer.get("dealer_id");
-    String reason = quoteReason(dealer, rfqSide, spreadBps);
+    String reason = quoteReason(dealer, rfqSide, spreadBps, premium);
     // Use the database clock after acquiring the RFQ lock, including any time spent waiting.
     var inserted = jdbc.queryForList("""
         INSERT INTO quotes (rfq_id, dealer_id, side, price, yield_value, spread_bps, quantity,
@@ -207,9 +209,9 @@ public class DealerSimulator {
     return tif;
   }
 
-  private BigDecimal spread(Map<String, Object> dealer, BigDecimal quantity) {
+  private BigDecimal spread(Map<String, Object> dealer, BigDecimal premium) {
     BigDecimal base = Numbers.bd(dealer.get("base_spread_bps"));
-    BigDecimal sizePenalty = quantity.compareTo(new BigDecimal("5000000")) > 0 ? new BigDecimal("1.2") : new BigDecimal("0.4");
+    BigDecimal sizePenalty = new BigDecimal("0.4").add(premium);
     BigDecimal volatilityPenalty = new BigDecimal("0.6");
     BigDecimal inventoryAdjustment = Numbers.bd(dealer.get("inventory_adjustment_bps"));
     BigDecimal modeled = base.add(sizePenalty).add(volatilityPenalty).add(inventoryAdjustment).max(BigDecimal.ONE);
@@ -227,13 +229,14 @@ public class DealerSimulator {
     return modeled;
   }
 
-  private String quoteReason(Map<String, Object> dealer, String rfqSide, BigDecimal spread) {
+  private String quoteReason(Map<String, Object> dealer, String rfqSide, BigDecimal spread, BigDecimal premium) {
     String side = rfqSide.equals("BUY") ? "offer" : "bid";
     String quote = dealer.get("code") + " " + side + " on " + dealer.get("bond_code");
     if ("UST-10Y-2036".equals(dealer.get("bond_code"))) {
       return quote + " uses a scripted demo spread of " + spread + " bps.";
     }
     BigDecimal adjustment = Numbers.bd(dealer.get("inventory_adjustment_bps")).stripTrailingZeros();
-    return quote + " includes a simulated inventory adjustment of " + adjustment.toPlainString() + " bps.";
+    return quote + " includes a simulated inventory adjustment of " + adjustment.toPlainString()
+        + " bps and a size premium of " + premium.stripTrailingZeros().toPlainString() + " bps.";
   }
 }

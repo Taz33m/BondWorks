@@ -234,6 +234,39 @@ class TradingWorkflowTest {
   }
 
   @Test
+  void largeOrdersUseDealerCapacityForBothGuidanceAndActualPrices() throws Exception {
+    UUID bond = jdbc.queryForObject("SELECT id FROM bonds WHERE code = 'TX-2033'", UUID.class);
+    String url = "/api/rfqs/recommendations?bond_id=" + bond + "&side=BUY&quantity=";
+    var standard = read(url + "5000000");
+    var large = read(url + "25000000");
+    var capped = read(url + "50000000");
+    assertThat(large).isEqualTo(capped);
+    assertThat(standard.get(0).get("capacity_weight").decimalValue()).isEqualByComparingTo("0.10");
+    assertThat(large.get(0).get("capacity_weight").decimalValue()).isEqualByComparingTo("0.25");
+    int index = large.findValuesAsText("code").indexOf("CITI");
+    assertThat(large.get(index).get("size_premium_bps").decimalValue()).isEqualByComparingTo("0.56");
+    var normal = openRfq("TX-2033", "BUY", List.of("CITI"));
+    var block = openRfq("TX-2033", "BUY", List.of("CITI"), 25_000_000);
+    await().atMost(10, SECONDS).until(() -> quotes(normal).size() == 1 && quotes(block).size() == 1);
+    var base = read("/api/rfqs/" + normal + "/quotes").get(0);
+    var priced = read("/api/rfqs/" + block + "/quotes").get(0);
+    assertThat(priced.get("spread_bps").decimalValue().subtract(base.get("spread_bps").decimalValue()))
+        .isEqualByComparingTo("0.56");
+    assertThat(priced.get("quote_reason").asText()).contains("size premium of 0.56");
+  }
+
+  @Test
+  void demoGuidanceSeparatesScriptedPricingFromInventoryAndUnknownBonds() throws Exception {
+    UUID bond = jdbc.queryForObject("SELECT id FROM bonds WHERE code = 'UST-10Y-2036'", UUID.class);
+    for (var dealer : read("/api/rfqs/recommendations?bond_id=" + bond + "&side=SELL&quantity=50000000")) {
+      assertThat(dealer.get("rationale").asText()).startsWith("Scripted demo").doesNotContain("BUY");
+      assertThat(dealer.get("size_premium_bps").decimalValue()).isZero();
+    }
+    mvc.perform(get("/api/rfqs/recommendations?bond_id=" + UUID.randomUUID() + "&side=BUY&quantity=1")
+        .header("X-API-Key", KEY)).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("BOND_NOT_FOUND"));
+  }
+
+  @Test
   void dealerStatisticsCountActualQuotesAndExecutedQuotesOnce() throws Exception {
     // Add a second Citi win and an unanswered invitation to the seed history.
     UUID rfq = openRfq("UST-10Y-2036", "BUY", List.of("CITI", "JPM", "DB"));
@@ -571,10 +604,14 @@ class TradingWorkflowTest {
   }
 
   private UUID openRfq(String bond, String side, List<String> dealers) throws Exception {
+    return openRfq(bond, side, dealers, 5_000_000);
+  }
+
+  private UUID openRfq(String bond, String side, List<String> dealers, long quantity) throws Exception {
     var response = mvc.perform(post("/api/rfqs").header("X-API-Key", KEY)
         .contentType(MediaType.APPLICATION_JSON)
         .content(json.writeValueAsBytes(Map.of(
-            "bond_code", bond, "side", side, "quantity", 5_000_000, "dealer_codes", dealers))))
+            "bond_code", bond, "side", side, "quantity", quantity, "dealer_codes", dealers))))
         .andExpect(status().isOk()).andReturn().getResponse();
     return UUID.fromString(json.readTree(response.getContentAsString()).get("id").asText());
   }

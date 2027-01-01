@@ -110,7 +110,9 @@ export function NewRfq() {
                     <tr key={rec.id}>
                       <td className="mono" style={{ width: 70, color: 'var(--text)' }}>{rec.code}</td>
                       <td className="mono" title="Dealer score out of 100" style={{ width: 70, color: Number(rec.score) >= 85 ? 'var(--green)' : 'var(--blue-soft)' }}>{rec.score}</td>
-                      <td>{rec.rationale}</td>
+                      <td>{rec.rationale}
+                        {rec.size_premium_bps > 0 && <div className="mono">+{Number(rec.size_premium_bps).toFixed(2)} bps for size</div>}
+                      </td>
                       <td className="right">
                         <input
                           type="checkbox"

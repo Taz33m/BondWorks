@@ -14,6 +14,8 @@ Use the returned token in `Authorization: Bearer <token>`. The local SDK sends `
 
 `GET /api/rfqs/recommendations?bond_id={uuid}&side=BUY&quantity=5000000` returns the ranked dealer list. The scores use sector history when available, then all-sector history or the dealer profile.
 
+For inventory-priced bonds, the simulator increases the weight on historical size capacity from 10% at $5 million to 25% at $25 million, reducing historical price quality by the same weight. The interpolation is linear and capped at both ends. The `capacity_weight` field reports the resulting fraction. The quoted spread also incorporates a `size_premium_bps` of four times that interpolation fraction times (1 − dealer profile capacity). A dealer with 0.80 capacity adds 0.40 bps for a $15 million request. These are illustrative simulation assumptions. The scripted Treasury keeps its fixed spreads, zero premium and neutral inventory score.
+
 `POST /api/rfqs`
 
 ```json

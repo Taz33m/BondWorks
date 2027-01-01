@@ -1,10 +1,12 @@
 package com.bondworks.dealers;
 
+import com.bondworks.common.ApiException;
 import com.bondworks.common.Numbers;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -26,7 +28,7 @@ public class DealerService {
   }
 
   public List<Map<String, Object>> recommendations(UUID bondId, String side, BigDecimal quantity) {
-    return jdbc.queryForList("""
+    var rows = jdbc.queryForList("""
         WITH history AS (
           SELECT dealer_id, AVG(historical_price_quality) AS price_quality, AVG(response_rate) AS response_rate,
                  AVG(latency_score) AS latency_score, AVG(sector_win_rate) AS win_rate, AVG(size_capacity) AS capacity
@@ -35,7 +37,10 @@ public class DealerService {
         ), candidates AS (
           SELECT d.id, d.code, d.name, d.personality, d.avg_latency_ms,
                  COALESCE(a.stance, 'NEUTRAL') AS stance,
-                 COALESCE(a.description, 'Neutral inventory') ||
+                 b.code = 'UST-10Y-2036' AS scripted, d.size_capacity AS profile_capacity,
+                 CASE WHEN b.code = 'UST-10Y-2036' AND d.code = 'DB' THEN 'Scripted demo · No response'
+                      WHEN b.code = 'UST-10Y-2036' THEN 'Scripted demo · Fixed spread'
+                      ELSE COALESCE(a.description, 'Neutral inventory') END ||
                    CASE WHEN s.dealer_id IS NOT NULL THEN ''
                         WHEN h.dealer_id IS NOT NULL THEN ' · All-sector history'
                         ELSE ' · Dealer profile' END AS rationale,
@@ -44,21 +49,35 @@ public class DealerService {
                  COALESCE(s.latency_score, h.latency_score, 0.5) AS latency_score,
                  COALESCE(s.sector_win_rate, h.win_rate, 0.5) AS sector_win_rate,
                  COALESCE(s.size_capacity, h.capacity, d.size_capacity) AS size_capacity,
-                 CASE WHEN ? AND a.source = 'SIMULATED_INVENTORY' THEN 1 - a.inventory_fit_score
+                 CASE WHEN b.code = 'UST-10Y-2036' THEN 0.5
+                      WHEN ? AND a.source = 'SIMULATED_INVENTORY' THEN 1 - a.inventory_fit_score
                       ELSE COALESCE(a.inventory_fit_score, 0.55) END AS inventory_fit
           FROM dealers d
           JOIN bonds b ON b.id = ?
           LEFT JOIN dealer_statistics_snapshot s ON s.dealer_id = d.id AND s.sector = b.sector
           LEFT JOIN history h ON h.dealer_id = d.id
           LEFT JOIN dealer_axes a ON a.dealer_id = d.id AND a.bond_id = b.id
+        ), weighted AS (
+          SELECT *, CASE WHEN scripted THEN 0 ELSE ?::numeric * 0.15 END AS size_weight_shift
+          FROM candidates
         )
         SELECT *, ROUND(100 * (
-            0.30 * historical_price_quality + 0.20 * response_rate + 0.15 * latency_score
-          + 0.15 * sector_win_rate + 0.10 * size_capacity + 0.10 * inventory_fit
+            (0.30 - size_weight_shift) * historical_price_quality + 0.20 * response_rate + 0.15 * latency_score
+          + 0.15 * sector_win_rate + (0.10 + size_weight_shift) * size_capacity + 0.10 * inventory_fit
         ), 0) AS score
-        FROM candidates
+        FROM weighted
         ORDER BY score DESC, code
-        """, "SELL".equalsIgnoreCase(side), bondId);
+        """, "SELL".equalsIgnoreCase(side), bondId, SizeImpact.pressure(quantity));
+    if (rows.isEmpty() && !jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM bonds WHERE id = ?)", Boolean.class, bondId)) {
+      throw new ApiException(HttpStatus.NOT_FOUND, "BOND_NOT_FOUND", "Bond not found");
+    }
+    for (var row : rows) {
+      var capacity = Numbers.bd(row.remove("profile_capacity"));
+      row.put("size_premium_bps", Boolean.TRUE.equals(row.get("scripted"))
+          ? BigDecimal.ZERO : SizeImpact.premiumBps(quantity, capacity));
+      row.put("capacity_weight", new BigDecimal("0.10").add(Numbers.bd(row.remove("size_weight_shift"))));
+    }
+    return rows;
   }
 
   public List<Map<String, Object>> performance() {
