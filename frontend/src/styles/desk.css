@@ -72,6 +72,7 @@ textarea, input, progress { accent-color: var(--blue); }
 .rate-strip { display: grid; grid-template-columns: repeat(3,1fr); padding: 14px 0; border-top: 1px solid var(--border); margin-top: auto; }
 .rate-strip > div { display: flex; justify-content: center; flex-wrap: wrap; align-items: baseline; gap: 8px; border-right: 1px solid var(--border); font-size: 13px; }
 .rate-strip > div:last-child { border: 0; }
+.rate-strip time { text-align: center; width: 100%; color: var(--muted); font-size: 11px; }
 
 /* Order workflow */
 .ticket .table { white-space: normal; }

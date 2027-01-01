@@ -115,7 +115,7 @@ Returns:
 }
 ```
 
-The simulator uses the latest seeded curve and rate dates. The `OPEN` and `Stable` labels are fixed demo values.
+The `/api/market/context`, `/api/market/yield-curve` and `/api/market/reference-rates` endpoints accept an optional effective date such as `?as_of=2026-04-28`. The default is the database's current date. Future dates return HTTP 400. The curve uses one observation date. Each reference series uses its own latest date on or before the cutoff. For multiple sources on one date, the last imported observation wins, with source name breaking ties. Historical queries use observation dates and may include subsequent corrections. The `OPEN` and `Stable` labels are fixed demo values.
 
 ## Audit
 

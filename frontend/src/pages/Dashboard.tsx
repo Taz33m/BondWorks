@@ -90,8 +90,13 @@ export function Dashboard() {
         <div className="panel-header"><h2>US Treasury curve</h2><span className="badge">Seeded</span></div>
         {market.isError ? <RequestError error={market.error} /> : market.isLoading ? <Loading /> :
           <YieldCurve curve={market.data?.yield_curve ?? []} />}
-        <div className="rate-strip">{market.data?.reference_rates.map((r: AnyRecord) =>
-          <div key={r.rate_type} title={r.rate_date}><span className="label">{r.rate_type}</span><b className="mono">{pct(r.value, 2)}</b></div>)}</div>
+        {market.data && (market.data.reference_rates.length ? <div className="rate-strip">
+          {market.data.reference_rates.map((r: AnyRecord) =>
+            <div key={r.rate_type} title={r.source}>
+              <span className="label">{r.rate_type}</span><b className="mono">{pct(r.value, 2)}</b>
+              <time className="mono" dateTime={r.rate_date}>{r.rate_date}</time>
+            </div>)}
+        </div> : <p className="empty">No reference rates available.</p>)}
       </section>
     </div>
     <section className="panel">
