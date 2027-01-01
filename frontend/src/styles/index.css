@@ -1,22 +1,22 @@
 :root {
   color-scheme: dark;
-  --surface: #101318;
-  --surface-lowest: #080a0e;
-  --surface-low: #11161d;
-  --surface-panel: #181d24;
+  --surface: #0b1017;
+  --surface-lowest: #111921;
+  --surface-low: #131d28;
+  --surface-panel: #121b25;
   --surface-high: #222832;
   --surface-higher: #2c333d;
-  --border: #2a323c;
+  --border: #263445;
   --border-strong: #3b4652;
-  --text: #d8dde5;
-  --muted: #8d98a6;
-  --muted-2: #667280;
-  --blue: #7895b2;
-  --blue-soft: #a6b8c9;
-  --green: #6fa782;
+  --text: #e6eef9;
+  --muted: #a0afc1;
+  --muted-2: #8b9caf;
+  --blue: #82b7ff;
+  --blue-soft: #9bc7ff;
+  --green: #59dfb7;
   --green-soft: rgba(111, 167, 130, 0.12);
-  --red: #c87870;
-  --orange: #c49a61;
+  --red: #ff968b;
+  --orange: #f2be77;
 }
 
 * {
@@ -27,8 +27,8 @@ body {
   margin: 0;
   background: var(--surface);
   color: var(--text);
-  font-family: "Public Sans", Inter, system-ui, sans-serif;
-  overflow: hidden;
+  font-family: "Public Sans Variable", Inter, system-ui, sans-serif;
+  overflow-x: hidden;
 }
 
 button, input, select {
@@ -53,12 +53,12 @@ button {
 }
 
 .mono {
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-variant-numeric: tabular-nums;
 }
 
 .label {
-  font-family: "Public Sans", Inter, system-ui, sans-serif;
+  font-family: "Public Sans Variable", Inter, system-ui, sans-serif;
   font-size: 11px;
   line-height: 14px;
   font-weight: 700;
@@ -67,59 +67,11 @@ button {
   color: var(--muted);
 }
 
-.shell {
-  display: grid;
-  grid-template-columns: 64px 1fr;
-  grid-template-rows: 40px minmax(0, 1fr);
-  width: 100vw;
-  height: 100vh;
-  background: var(--surface-lowest);
-}
-
-.sidebar {
-  grid-row: 1 / span 2;
-  overflow-y: auto;
-  background: #090c12;
-  border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 14px 0;
-  gap: 18px;
-}
-
-.brand {
-  color: var(--blue);
-  font-weight: 900;
-  font-size: 18px;
-  letter-spacing: 0.02em;
-  margin-bottom: 18px;
-}
-
-.nav-item {
-  width: 100%;
-  flex-shrink: 0;
-  height: 52px;
-  border: 0;
-  background: transparent;
-  color: var(--muted-2);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-left: 2px solid transparent;
-}
-
-.nav-item.active {
-  color: var(--blue);
-  background: #141a22;
-  border-left-color: var(--blue);
-}
-
 .icon-action {
   width: 28px;
   height: 28px;
   border: 1px solid var(--border);
-  background: #11161d;
+  background: #131d28;
   color: var(--muted);
   display: grid;
   place-items: center;
@@ -131,44 +83,14 @@ button {
   color: var(--blue-soft);
 }
 
-.topbar {
-  grid-column: 2;
-  background: #11161d;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 16px;
-}
-
-.topbar-title {
-  color: var(--blue);
-  font: 700 12px/1 "Public Sans", Inter, system-ui, sans-serif;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.terminal-tabs {
-  display: flex;
-  gap: 20px;
-  color: var(--muted);
-  font: 600 12px/40px "Public Sans", Inter, system-ui, sans-serif;
-}
-
-.terminal-tabs span.active {
-  color: var(--blue-soft);
-  border-bottom: 2px solid var(--blue);
-}
-
 .page {
-  grid-column: 2;
-  grid-row: 2;
-  min-height: 0;
-  overflow: auto;
-  padding: 2px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 16px;
+  width: min(100%, 1600px);
+  padding: 24px clamp(16px, 3.2vw, 56px);
+  margin: 0 auto;
+  min-height: calc(100dvh - 64px);
 }
 
 .panel {
@@ -182,8 +104,8 @@ button {
 }
 
 .panel-header {
-  height: 42px;
-  background: #11161d;
+  min-height: 48px;
+  background: #131d28;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
@@ -206,7 +128,7 @@ button {
 .metric-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 2px;
+  gap: 14px;
 }
 
 .metric {
@@ -220,7 +142,7 @@ button {
 }
 
 .metric-value {
-  font: 600 22px/1.2 "JetBrains Mono", monospace;
+  font: 600 22px/1.2 "JetBrains Mono Variable", monospace;
   color: var(--text);
 }
 
@@ -239,7 +161,7 @@ button {
 .grid-12 {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 2px;
+  gap: 14px;
   min-height: 0;
 }
 
@@ -253,9 +175,9 @@ button {
   padding: 0 12px;
   text-align: left;
   color: var(--muted);
-  background: #11161d;
+  background: #131d28;
   border-bottom: 1px solid var(--border);
-  font: 700 11px/1 "Public Sans", Inter, system-ui, sans-serif;
+  font: 700 11px/1 "Public Sans Variable", Inter, system-ui, sans-serif;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   position: sticky;
@@ -266,7 +188,7 @@ button {
 .table td {
   height: 38px;
   padding: 0 12px;
-  border-bottom: 1px solid #242b35;
+  border-bottom: 1px solid #23303d;
   font-size: 13px;
 }
 
@@ -279,7 +201,7 @@ button {
 }
 
 .table tr.faded {
-  opacity: 0.45;
+  color: var(--muted-2);
 }
 
 .badge {
@@ -290,7 +212,7 @@ button {
   border: 1px solid var(--border-strong);
   background: #161d25;
   color: var(--blue-soft);
-  font: 700 10px/1 "JetBrains Mono", monospace;
+  font: 700 10px/1 "JetBrains Mono Variable", monospace;
   text-transform: uppercase;
 }
 
@@ -314,30 +236,34 @@ button {
 
 .badge.muted {
   color: var(--muted-2);
-  background: #11161d;
+  background: #131d28;
 }
 
 .action {
   border: 1px solid var(--border-strong);
   color: var(--text);
   background: #171e27;
-  height: 28px;
-  padding: 0 12px;
-  font: 700 12px/1 "Public Sans", Inter, system-ui, sans-serif;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 14px;
+  font: 700 12px/1 "Public Sans Variable", Inter, system-ui, sans-serif;
   letter-spacing: 0.03em;
-  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .action.primary {
-  background: #223042;
-  color: var(--blue-soft);
-  border-color: #53677d;
+  background: var(--blue);
+  color: #09182f;
+  border-color: var(--blue);
 }
 
 .action.green {
-  background: #243a2d;
-  color: #b7d6c1;
-  border-color: #4d765d;
+  background: var(--green);
+  color: #09241d;
+  border-color: var(--green);
 }
 
 .field {
@@ -347,14 +273,14 @@ button {
 }
 
 .input, .select {
-  height: 48px;
+  height: 40px;
   width: 100%;
   color: var(--text);
   background: #0b0f14;
   border: 1px solid var(--border);
   padding: 0 14px;
   outline: none;
-  font-family: "Public Sans", Inter, system-ui, sans-serif;
+  font-family: "Public Sans Variable", Inter, system-ui, sans-serif;
 }
 
 .input:focus, .select:focus {
@@ -365,13 +291,13 @@ button {
   display: grid;
   grid-template-columns: 1fr 1fr;
   border: 1px solid var(--border);
-  height: 48px;
+  height: 40px;
 }
 
 .side-toggle button {
   border: 0;
   color: var(--muted-2);
-  background: #11161d;
+  background: #131d28;
   font-weight: 900;
 }
 
@@ -386,25 +312,15 @@ button {
 }
 
 .footer-tape {
-  height: 36px;
-  background: #11161d;
+  min-height: 36px;
+  background: #131d28;
   border: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 14px;
   color: var(--muted);
-  font: 500 11px/1 "JetBrains Mono", monospace;
-}
-
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.55);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 50;
+  font: 500 11px/1 "JetBrains Mono Variable", monospace;
 }
 
 .modal {
@@ -416,41 +332,16 @@ button {
   box-shadow: 0 18px 70px rgba(0, 0, 0, 0.35);
 }
 
-.login-shell {
-  width: 100vw;
-  height: 100vh;
-  min-width: 0;
-  background: linear-gradient(180deg, #101318 0%, #080a0e 100%);
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  overflow: auto;
-}
-
-.login-panel {
-  width: min(520px, calc(100vw - 48px));
-  padding: 28px;
-}
-
 .login-error {
   margin-top: 14px;
   border: 1px solid rgba(200, 120, 112, 0.35);
   background: rgba(116, 52, 48, 0.16);
   color: var(--red);
   padding: 10px 12px;
-  font: 600 12px/1.4 "JetBrains Mono", monospace;
+  font: 600 12px/1.4 "JetBrains Mono Variable", monospace;
 }
 
 .action:disabled, .icon-action:disabled {
   cursor: not-allowed;
   opacity: 0.55;
-}
-
-@media (max-width: 1100px) {
-  body {
-    overflow: auto;
-  }
-  .shell {
-    min-width: 1100px;
-  }
 }

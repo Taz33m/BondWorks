@@ -21,3 +21,6 @@ coverage/
 frontend/.vite/
 *.tsbuildinfo
 backend/.mvn/wrapper/maven-wrapper.jar
+frontend/test-results/
+frontend/playwright-report/
+frontend/captures/

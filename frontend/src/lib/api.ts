@@ -1,4 +1,5 @@
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080';
+const proxy = import.meta.env.VITE_SAME_ORIGIN === 'true';
+const API_BASE = proxy ? '' : import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080';
 
 export type AnyRecord = Record<string, any>;
 
@@ -14,7 +15,7 @@ export function clearToken() {
   localStorage.removeItem('bondworks_token');
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function response(path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
   headers.set('Content-Type', 'application/json');
   const current = token();
@@ -36,7 +37,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     err.code = body.code;
     throw err;
   }
-  return res.json();
+  return res;
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return (await response(path, init)).json();
 }
 
 export const api = {
@@ -83,6 +88,15 @@ export const api = {
   trades() {
     return request<AnyRecord[]>('/api/trades');
   },
+  async downloadEvidence(id: string) {
+    const data = await (await response(`/api/trades/${id}/evidence`)).blob();
+    const url = URL.createObjectURL(data);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `bondworks-${id}.json`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
   analytics(id: string) {
     return request<AnyRecord>(`/api/trades/${id}/analytics`);
   },
@@ -109,4 +123,6 @@ export const api = {
   }
 };
 
-export const WS_URL = import.meta.env.VITE_WS_URL ?? 'ws://localhost:8080/ws';
+export const WS_URL = proxy
+  ? (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'
+  : import.meta.env.VITE_WS_URL ?? 'ws://localhost:8080/ws';

@@ -13,7 +13,7 @@ export function money(value: unknown, compact = false) {
   if (value == null || value === '' || !Number.isFinite(Number(value))) return '--';
   const n = Number(value);
   if (compact && Math.abs(n) >= 1_000_000 && n % 1000 === 0) return `$${n / 1_000_000}MM`;
-  return n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  return n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 });
 }
 
 export function px(value: unknown) {

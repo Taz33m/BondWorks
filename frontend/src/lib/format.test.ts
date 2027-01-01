@@ -13,6 +13,7 @@ describe('format helpers', () => {
 it('keeps fractional million sizes, cents and absent data distinct', () => {
   expect(money(1_250_000, true)).toBe('$1.25MM');
   expect(money(1061.85)).toBe('$1,061.85');
+  expect(money(404.5)).toBe('$404.50');
   expect(money(null)).toBe('--');
 });
 

@@ -3,3 +3,8 @@ dist
 *.tsbuildinfo
 .env*
 *.log
+test-results
+playwright-report
+captures
+e2e
+public/logo.png

@@ -1,0 +1,90 @@
+import { expect, test, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+
+async function capture(page: Page, name: string) {
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({ path: 'captures/' + name + '.png', animations: 'disabled' });
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Continue as Trader' }).click();
+  await expect(page.getByRole('heading', { name: 'Desk overview' })).toBeVisible();
+});
+
+test('compare live quotes, explain a non-best fill, export evidence and trace it', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', err => errors.push(err.message));
+  await expect(page.getByText('US Treasury curve')).toBeVisible();
+  await expect(page.getByText('SOFR', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Request UST-10Y-2036' })).toBeVisible();
+  await capture(page, '00-overview');
+  await page.getByRole('link', { name: 'Request UST-10Y-2036' }).click();
+  await expect(page.getByRole('checkbox', { name: /^Include/ })).toHaveCount(7);
+  await page.getByLabel('Time in force').selectOption('60');
+  await capture(page, '01-new-rfq-ticket');
+  await page.getByRole('button', { name: 'Submit RFQ' }).click();
+  await expect(page.getByRole('button', { name: 'Execute CITI' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/Live updates/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Execute BOFA' })).toBeVisible();
+  const rfq = page.url().split('/').pop()!;
+  await expect(page.getByRole('row').filter({ hasText: 'CITI' })).toContainText('101.182641');
+  await capture(page, '02-live-rfq-blotter');
+  await page.getByRole('button', { name: 'Execute JPM' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('$1,061.85');
+  await expect(dialog.getByRole('button', { name: 'Submit and execute' })).toBeDisabled();
+  await dialog.getByLabel('Faster response').check();
+  await dialog.getByLabel('Additional details').fill('JPM returned the first firm offer in this simulation.');
+  await dialog.getByRole('button', { name: 'Submit and execute' }).click();
+  await expect(page.getByText(/#3 of [56]/)).toBeVisible();
+  await expect(page.locator('.calculation')).toContainText('$1,061.85');
+  await capture(page, '03-trade-analytics');
+
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download evidence' }).click();
+  const record = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+  expect(record).toMatchObject({ simulated: true, rfq_id: rfq, dealer: 'JPM', reason_code: 'FASTER_RESPONSE',
+    analytics: { selected_quote_rank: 3, missed_savings_usd: 1061.85 } });
+  expect(record.quotes[2].quote_id).toBe(record.selected_quote_id);
+  expect(record.quotes[0].dealer).toBe('CITI');
+
+  await page.getByRole('link', { name: 'Event replay' }).click();
+  await expect(page.getByText('Transaction-cost analytics generated')).toBeVisible();
+  await page.getByRole('link', { name: 'Audit', exact: true }).click();
+  await page.getByLabel('Search audit log').fill(rfq);
+  await expect(page.locator('tbody tr').filter({ hasText: 'TRADE_CREATED' })).toHaveCount(1);
+  await expect(page.locator('tbody')).toContainText('FASTER_RESPONSE');
+  await capture(page, '04-audit-log');
+  const csv = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'CSV Export' }).click();
+  const exported = await readFile(await (await csv).path(), 'utf8');
+  expect(exported).toContain(record.trade_id);
+  expect(exported).toContain('ANALYTICS_GENERATED');
+
+  await page.getByRole('link', { name: 'Dealers', exact: true }).click();
+  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(7);
+  await expect(page.locator('.recharts-bar-rectangle').first()).toBeVisible();
+  await capture(page, '05-dealer-performance');
+  expect(errors).toEqual([]);
+});
+
+test('validate a small-screen order, preserve cents and cancel the sell RFQ', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByLabel('Search bonds').fill('TX-2033');
+  await page.getByRole('link', { name: 'Request TX-2033' }).click();
+  await page.getByRole('button', { name: 'SELL', exact: true }).click();
+  const quantity = page.getByLabel('Quantity (USD)');
+  await quantity.fill('-100');
+  const submit = page.getByRole('button', { name: 'Submit RFQ' });
+  await expect(submit).toBeDisabled();
+  await quantity.fill('$1,250,000.75');
+  await expect(submit).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+  await submit.click();
+  await expect(page.getByRole('heading', { name: /TX-2033.*SELL.*1,250,000.75/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel RFQ' }).click();
+  await expect(page.locator('.instrument')).toContainText('CANCELLED');
+  await expect(page.getByRole('button', { name: /^Execute/ })).toHaveCount(0);
+});

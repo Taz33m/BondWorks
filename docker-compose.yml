@@ -73,6 +73,11 @@ services:
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
       BONDWORKS_DEMO_API_KEY: ${BONDWORKS_DEMO_API_KEY:-demo-bondworks-local-key}
       CORS_ORIGIN: http://localhost:${FRONTEND_PORT:-5173}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/ready"]
+      interval: 3s
+      timeout: 4s
+      retries: 30
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
     depends_on:
@@ -86,13 +91,16 @@ services:
   frontend:
     build:
       context: ./frontend
-    environment:
-      VITE_API_BASE_URL: http://localhost:${BACKEND_PORT:-8080}
-      VITE_WS_URL: ws://localhost:${BACKEND_PORT:-8080}/ws
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5173/"]
+      interval: 3s
+      timeout: 4s
+      retries: 20
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
 volumes:
   postgres-data:
