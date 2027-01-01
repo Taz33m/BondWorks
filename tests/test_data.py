@@ -66,3 +66,53 @@ def test_fixture_validation_rejects_empty_and_malformed_explanations():
     for bad in [[], [dict(valid[0], inventory_fit_score=1.1)], [dict(valid[0], description=" ")]]:
         with pytest.raises(ValueError):
             fixtures.validate(bad)
+
+
+@pytest.fixture
+def curated(tmp_path, monkeypatch):
+    from shutil import copytree
+    copytree(validate_data.CURATED, tmp_path / "curated")
+    monkeypatch.setattr(validate_data, "CURATED", tmp_path / "curated")
+    return validate_data.CURATED
+
+
+@pytest.mark.parametrize("file,column,bad,reason", [
+    ("market_prints", "side", "MAYBE", "side"),
+    ("market_prints", "printed_at", "2026-04-28T10:00:00", "UTC offset"),
+    ("market_prints", "yield", "-Infinity", "non-finite"),
+    ("dealer_axes", "valid_to", "2026-04-28T11:00:00+02:00", "validity interval"),
+    ("dealer_statistics_snapshot", "snapshot_date", "2026-02-30", "day"),
+    ("dealer_statistics_snapshot", "size_capacity", "1.000000000000000001", "out of range"),
+    ("reference_rates", "source", "  ", "empty source"),
+    ("instruments", "face_value", "0", "face value"),
+    ("instruments", "coupon", "four", "invalid number"),
+])
+def test_fixture_errors_identify_file_and_row(curated, file, column, bad, reason):
+    import csv
+    path = curated / (file + ".csv")
+    with path.open() as f:
+        rows = list(csv.DictReader(f))
+    rows[0][column] = bad
+    with path.open("w") as f:
+        writer = csv.DictWriter(f, fieldnames=rows[0].keys())
+        writer.writeheader()
+        writer.writerows(rows)
+    with pytest.raises(AssertionError, match=f"{file}.csv row 2: .*{reason}"):
+        validate_data.main()
+
+
+@pytest.mark.parametrize("file", ["instruments", "dealer_axes", "dealer_statistics_snapshot",
+                                  "yield_curve_points", "reference_rates"])
+def test_duplicate_fixture_keys_rejected(curated, file):
+    path = curated / (file + ".csv")
+    lines = path.read_text().splitlines()
+    path.write_text("\n".join(lines + [lines[1]]) + "\n")
+    with pytest.raises(AssertionError, match="duplicate key .* from row 2"):
+        validate_data.main()
+
+
+@pytest.mark.parametrize("header,error", [("rate,rate", "duplicate column"), ("tenor", "missing columns")])
+def test_invalid_headers(curated, header, error):
+    (curated / "yield_curve_points.csv").write_text(header + "\n")
+    with pytest.raises(AssertionError, match=error):
+        validate_data.main()
