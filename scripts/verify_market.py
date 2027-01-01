@@ -79,7 +79,9 @@ def main() -> None:
         time.sleep(6)
         wins = Counter()
         for rfq in requests:
-            best = client.get_quotes(rfq.id).best_by_price(rfq.side)
+            board = client.get_board(rfq.id)
+            require(board.is_open and board.side == rfq.side, rfq.id)
+            best = board.best_quote()
             retry_key = str(uuid4())
             trade = client.execute_quote(rfq.id, best.id, idempotency_key=retry_key, expected_best_quote_id=best.id)
             retry = client.execute_quote(rfq.id, best.id, idempotency_key=retry_key, expected_best_quote_id=best.id)

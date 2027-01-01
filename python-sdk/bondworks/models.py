@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+import time
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
-from pydantic import AwareDatetime, BaseModel
+from pydantic import AwareDatetime, BaseModel, PrivateAttr
 
 
 class Quote(BaseModel):
@@ -20,11 +21,19 @@ class Quote(BaseModel):
     latency_ms: int | None = None
     expires_at: AwareDatetime | None = None
 
+    _clock: tuple[datetime, float] | None = PrivateAttr(default=None)
+
+    def use_server_time(self, as_of: datetime, sampled_at: float) -> None:
+        self._clock = (as_of, sampled_at)
+
     @property
     def is_active(self) -> bool:
-        return self.status == "ACTIVE" and (
-            self.expires_at is None or self.expires_at > datetime.now(timezone.utc)
-        )
+        if self._clock:
+            as_of, sampled_at = self._clock
+            now = as_of + timedelta(seconds=max(0.0, time.monotonic() - sampled_at))
+        else:
+            now = datetime.now(timezone.utc)
+        return self.status == "ACTIVE" and (self.expires_at is None or self.expires_at > now)
 
 
 class QuoteList(list[Quote]):
@@ -45,6 +54,21 @@ class Rfq(BaseModel):
     status: str
     bond_code: str | None = None
     expires_at: str | None = None
+
+
+class LiveBoard(Rfq):
+    as_of: AwareDatetime
+    quotes: list[Quote]
+    trade_id: str | None = None
+
+    @property
+    def is_open(self) -> bool:
+        return self.status in {"OPEN", "QUOTING"}
+
+    def best_quote(self) -> Quote:
+        if not self.is_open:
+            raise ValueError(f"RFQ is {self.status}")
+        return QuoteList(self.quotes).best_by_price(self.side)
 
 
 class Trade(BaseModel):

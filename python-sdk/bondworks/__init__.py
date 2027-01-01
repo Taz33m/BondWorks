@@ -1,4 +1,4 @@
 from .client import Client
-from .models import Quote, Rfq, ExecutionReport, Trade
+from .models import LiveBoard, Quote, Rfq, ExecutionReport, Trade
 
-__all__ = ["Client", "Quote", "Rfq", "Trade", "ExecutionReport"]
+__all__ = ["Client", "LiveBoard", "Quote", "Rfq", "Trade", "ExecutionReport"]

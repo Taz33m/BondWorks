@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import time
 from decimal import Decimal
 from typing import Iterable
@@ -9,7 +10,7 @@ from uuid import uuid4
 import httpx
 
 from .exceptions import BondWorksApiError
-from .models import ExecutionReport, Quote, QuoteList, Rfq, Trade
+from .models import ExecutionReport, LiveBoard, Quote, QuoteList, Rfq, Trade
 
 
 class Client:
@@ -63,14 +64,30 @@ class Client:
     def get_quotes(self, rfq_id: str) -> QuoteList:
         return QuoteList(Quote.model_validate(row) for row in self._request("GET", f"/api/rfqs/{rfq_id}/quotes"))
 
+    def get_board(self, rfq_id: str, *, timeout: float = 15.0) -> LiveBoard:
+        start = time.monotonic()
+        data = self._request("GET", f"/api/rfqs/{rfq_id}/board", timeout=timeout)
+        sampled_at = (start + time.monotonic()) / 2
+        board = LiveBoard.model_validate(data)
+        for quote in board.quotes:
+            quote.use_server_time(board.as_of, sampled_at)
+        return board
+
     def wait_for_quotes(self, rfq_id: str, timeout: float = 5.0, min_quotes: int = 1) -> QuoteList:
-        if timeout < 0 or min_quotes < 1:
-            raise ValueError("timeout must be nonnegative and min_quotes must be positive")
+        """Return the latest board at the threshold, deadline or RFQ close, including inactive quotes."""
+        if not math.isfinite(timeout) or timeout < 0 or type(min_quotes) is not int or min_quotes < 1:
+            raise ValueError("timeout must be finite and nonnegative and min_quotes must be a positive integer")
         deadline = time.monotonic() + timeout
         last = QuoteList()
-        while time.monotonic() < deadline:
-            last = self.get_quotes(rfq_id)
-            if sum(quote.is_active for quote in last) >= min_quotes:
+        while (remaining := deadline - time.monotonic()) > 0:
+            try:
+                board = self.get_board(rfq_id, timeout=min(remaining, 15.0))
+            except httpx.TimeoutException:
+                if time.monotonic() >= deadline:
+                    return last
+                raise
+            last = QuoteList(board.quotes)
+            if not board.is_open or sum(quote.is_active for quote in last) >= min_quotes:
                 return last
             time.sleep(max(0, min(0.25, deadline - time.monotonic())))
         return last
@@ -94,10 +111,16 @@ class Client:
         headers = {"Idempotency-Key": idempotency_key if idempotency_key is not None else str(uuid4())}
         return Trade.model_validate(self._request("POST", f"/api/rfqs/{rfq_id}/execute", json=payload, headers=headers))
 
-    def execute_best_quote(self, rfq_id: str, rfq_side: str | None = None) -> Trade:
-        side = self.get_rfq(rfq_id).side if rfq_side is None else rfq_side
-        quote = self.get_quotes(rfq_id).best_by_price(side)
-        return self.execute_quote(rfq_id, quote.id, expected_best_quote_id=quote.id)
+    def execute_best_quote(
+        self, rfq_id: str, rfq_side: str | None = None, *, idempotency_key: str | None = None
+    ) -> Trade:
+        board = self.get_board(rfq_id)
+        if rfq_side is not None and rfq_side.upper() != board.side:
+            raise ValueError("Requested side does not match the RFQ")
+        quote = board.best_quote()
+        return self.execute_quote(
+            rfq_id, quote.id, idempotency_key=idempotency_key, expected_best_quote_id=quote.id
+        )
 
     def get_execution_evidence(self, trade_id: str) -> dict:
         return self._request("GET", f"/api/trades/{trade_id}/evidence")

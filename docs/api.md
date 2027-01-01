@@ -36,6 +36,10 @@ You can also supply `bond_id` and `dealer_ids` using UUIDs. A request needs a po
 
 `GET /api/rfqs/{id}/board` returns the RFQ fields, invited `dealers`, ordered `quotes` and the database timestamp `as_of`. The server reads all three datasets from one repeatable-read snapshot and evaluates deadlines at the same instant. A missing RFQ returns HTTP 404. Use this endpoint after a notification or reconnect. Each execution still checks the current state under the RFQ lock.
 
+In Python, `client.get_board(rfq_id)` returns a `LiveBoard`. Its `best_quote()` uses the RFQ side and preserves receipt order on ties. The SDK estimates quote lifetimes using elapsed time since the server sample. `wait_for_quotes` returns the latest quotes on reaching the active count, closing the RFQ or reaching the polling deadline. It limits each HTTP timeout to the remaining budget. A zero timeout returns an empty list immediately.
+
+`execute_best_quote` sends the reviewed leader with the order. To replay a lost response, reuse the original quote ID, expected best ID and key with `execute_quote`. Reading a new board after a successful fill will show a closed RFQ.
+
 ## Cancel
 
 `POST /api/rfqs/{id}/cancel` cancels an open RFQ and deactivates its quotes. Another cancellation returns the cancelled RFQ. An executed or expired RFQ returns HTTP 409. Only the owner or a demo administrator can cancel or execute an RFQ.
