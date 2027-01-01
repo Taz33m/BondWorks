@@ -182,3 +182,14 @@ dialog textarea { padding: 12px !important; height: 82px !important; margin-bott
   .ticket .table th { font-size: 9px; padding-inline: 6px; }
   .ticket .table td:first-child, .ticket .table td:nth-child(2) { width: 42px !important; }
 }
+
+.tape-evidence summary { cursor: pointer; padding: 15px 18px; font-size: 14px; font-weight: 600; }
+.tape-evidence summary::marker { color: var(--blue); }
+.tape-evidence summary .mono { display: inline-block; margin-left: 16px; color: var(--blue-soft); font-size: 12px; }
+.tape-evidence[open] summary { border-bottom: 1px solid var(--border); }
+.tape-evidence .scroll-table { max-height: 350px; }
+.tape-evidence .weight { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.tape-evidence progress { width: 72px; height: 6px; accent-color: var(--blue); }
+@media (max-width: 650px) {
+  .tape-evidence summary .mono { display: block; margin: 8px 0 0 16px; }
+}

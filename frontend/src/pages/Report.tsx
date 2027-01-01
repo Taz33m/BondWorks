@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { Download, ArrowUpRight, CheckCircle2 } from 'lucide-react';
+import { TapeEvidence } from './Tape';
 import { api, type AnyRecord } from '../lib/api';
 import { bps, money, ms, px, utc } from '../lib/format';
 import { Loading, Metric, RequestError, shortId } from '../shared';
@@ -102,6 +103,7 @@ export function TradeAnalytics() {
       </section>
       <Benchmarks data={stats} />
     </div>
+    <TapeEvidence prints={snapshot?.tape_prints} vwap={stats.tape_vwap} quantity={stats.tape_quantity} />
     <div className="footer-tape"><Link to={'/rfq/' + trade.rfq_id}>RFQ {shortId(trade.rfq_id)} ↗</Link><span>Settlement · {trade.settlement_date}</span></div>
   </>;
 }

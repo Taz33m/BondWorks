@@ -7,3 +7,8 @@
 5. Check the report. JPM ranks third. Citi offered 101.182641 and JPM offered 101.203878. The difference of 0.021237 per $100 face value costs $1,061.85 on $5 million.
 6. Download the JSON evidence and open **Event replay**. Find the rationale, execution, trade and analytics events. Return to the report after the RFQ deadline and confirm the captured quotes are unchanged.
 7. Search for `TX-2033` on Overview. Compare a buy and a sell with the same size and dealers. This instrument uses side-dependent inventory, so the best dealer changes.
+
+
+## Inspect the benchmark
+
+On a new trade, expand **Inspect the tape benchmark** under the dealer comparison. Pick the largest print and check its weight against the total face value. Compare its print time with its recorded time. The downloadable JSON keeps both times and the original prices. A historical report without those inputs only shows its stored summary.
