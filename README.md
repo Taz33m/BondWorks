@@ -53,7 +53,7 @@ The [browser test](frontend/e2e/workstation.spec.ts) captures these screens from
 
 | 01 · Find a bond | 02 · Invite dealers |
 | --- | --- |
-| [![Desk overview with bond search and Treasury curve](docs/screenshots/00-overview.png)](docs/screenshots/00-overview.png) | [![Five-million-dollar ticket with seven dealers selected](docs/screenshots/01-new-rfq-ticket.png)](docs/screenshots/01-new-rfq-ticket.png) |
+| [![Dated reference rates and Treasury curve spreads beside the bond list](docs/screenshots/00-overview.png)](docs/screenshots/00-overview.png) | [![Scripted responses and a six-print market tape for the $5 million request](docs/screenshots/01-new-rfq-ticket.png)](docs/screenshots/01-new-rfq-ticket.png) |
 | **03 · Compare live offers** | **04 · Review the fill** |
 | [![Citi leads a live Treasury auction](docs/screenshots/02-live-rfq-blotter.png)](docs/screenshots/02-live-rfq-blotter.png) | [![JPM fills at rank three with $1,061.85 missed savings](docs/screenshots/03-trade-analytics.png)](docs/screenshots/03-trade-analytics.png) |
 | **05 · Trace the decision** | **06 · Compare dealers** |
@@ -61,13 +61,15 @@ The [browser test](frontend/e2e/workstation.spec.ts) captures these screens from
 
 ## What did the faster quote cost?
 
-In this [recorded browser run](https://github.com/Taz33m/BondWorks/actions/runs/53183020756), JPM responded first. Citi offered a better price shortly afterward. On a $5 million Treasury buy, selecting JPM cost **$1,061.85** more. Bond prices are quoted per $100 of face value.
+In this [recorded browser run](https://github.com/Taz33m/BondWorks/actions/runs/53189711954), JPM responded first. Citi offered a better price shortly afterward. On a $5 million Treasury buy, selecting JPM cost **$1,061.85** more. Bond prices are quoted per $100 of face value.
 
 ```text
 (101.203878 − 101.182641) × 5,000,000 / 100 = 1,061.85
 ```
 
-The report stores the eligible quotes, their ranking, the trader's rationale, the reference mid and the analytics in one transaction. Download the JSON evidence or open the [event replay](docs/event-replay.md) to review the decision.
+The [execution report](docs/screenshots/03-trade-analytics.png) also compares the fill with **six simulated prints** worth $15 million in face value. Their volume-weighted average price was 101.173233. JPM's price was 3.0 bps above that benchmark.
+
+The report stores the eligible quotes, their ranking, the trader's rationale, the reference mid, the individual prints and the analytics in one transaction. Download the JSON evidence or open the [event replay](docs/event-replay.md) to review the decision.
 
 ## Running locally
 
