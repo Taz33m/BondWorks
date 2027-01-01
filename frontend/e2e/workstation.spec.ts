@@ -96,3 +96,22 @@ test('validate a small-screen order, preserve cents and cancel the sell RFQ', as
   await expect(page.locator('.instrument')).toContainText('CANCELLED');
   await expect(page.getByRole('button', { name: /^Execute/ })).toHaveCount(0);
 });
+
+test('browse older audit records without duplicating the live feed', async ({ page }) => {
+  // Exercise real cursor requests even on a freshly seeded stack.
+  await page.route('**/api/audit-events/page?*', route => {
+    const url = new URL(route.request().url());
+    url.searchParams.set('limit', '2');
+    return route.continue({ url: url.href });
+  });
+  await page.getByRole('link', { name: 'Audit', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'CSV Export (2)' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Load older events' }).click();
+  await expect(page.getByRole('button', { name: 'CSV Export (4)' })).toBeEnabled();
+  await expect(page.getByText(/Live updates paused/)).toBeVisible();
+  await page.getByRole('button', { name: 'Return to live feed' }).click();
+  await expect(page.locator('tbody tr')).toHaveCount(2);
+  await page.getByLabel('Search audit log').fill('absent-audit-fixture');
+  await expect(page.getByText('No events match these filters.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'CSV Export (0)' })).toBeDisabled();
+});

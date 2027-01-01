@@ -18,6 +18,14 @@ public class AuditController {
 
   @GetMapping
   List<Map<String, Object>> list(@RequestParam(required = false) String search, @RequestParam(required = false) String event_type) {
-    return auditService.list(search, event_type);
+    return auditService.page(search, event_type, null, 300).events();
+  }
+
+  @GetMapping("/page")
+  AuditService.Page page(@RequestParam(required = false) String search,
+                         @RequestParam(required = false) String event_type,
+                         @RequestParam(required = false) Long before,
+                         @RequestParam(defaultValue = "100") int limit) {
+    return auditService.page(search, event_type, before, limit);
   }
 }

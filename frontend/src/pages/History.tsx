@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { api, AnyRecord } from '../lib/api';
@@ -94,8 +94,19 @@ export function Trades() {
 export function AuditLog() {
   const [search, setSearch] = useState('');
   const [eventType, setEventType] = useState('ALL_EVENTS');
-  const audit = useQuery({ queryKey: ['audit', search, eventType], queryFn: () => api.audit(search, eventType), refetchInterval: 2500 });
-  if (audit.isError) return <RequestError error={audit.error} />;
+  const client = useQueryClient();
+  const queryKey = ['audit', search, eventType];
+  const audit = useInfiniteQuery({
+    queryKey,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => api.auditPage(search, eventType, pageParam, signal),
+    getNextPageParam: page => page.next_before,
+    refetchInterval: query => (query.state.data?.pages.length ?? 0) > 1 ? false : 2500,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false
+  });
+  const events = audit.data?.pages.flatMap(page => page.events) ?? [];
+  const history = (audit.data?.pages.length ?? 0) > 1;
   return (
     <>
       <section className="panel" style={{ padding: 12, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -106,18 +117,27 @@ export function AuditLog() {
         <select className="select" style={{ width: 220, height: 38 }} aria-label="Event type" value={eventType} onChange={e => setEventType(e.target.value)}>
           {['ALL_EVENTS', 'RFQ_CREATED', 'RFQ_SENT_TO_DEALERS', 'RFQ_CANCELLED', 'RFQ_EXPIRED', 'QUOTE_RECEIVED', 'QUOTE_EXPIRED', 'QUOTE_EXECUTED', 'TRADE_CREATED', 'ANALYTICS_GENERATED', 'BEST_EXECUTION_RATIONALE_SUBMITTED', 'EXECUTION_FAILED'].map(x => <option key={x}>{x}</option>)}
         </select>
-        <span className="badge green" style={{ marginLeft: 'auto' }}>Live Feed</span>
-        <button className="action" disabled={!audit.data?.length} onClick={() => exportAudit(audit.data ?? [])}>CSV Export</button>
+        {history
+          ? <button className="action" style={{ marginLeft: 'auto' }}
+              onClick={() => client.resetQueries({ queryKey, exact: true })}>Return to live feed</button>
+          : <span className="badge green" style={{ marginLeft: 'auto' }}>Live feed</span>}
+        <button className="action" disabled={!events.length || audit.isFetchingNextPage}
+          onClick={() => exportAudit(events)}>CSV Export ({events.length})</button>
       </section>
       <section className="panel-low" style={{ flex: 1, overflow: 'auto' }}>
         <table className="table">
           <thead><tr><th>Timestamp (UTC)</th><th>Event Type</th><th>Entity ID</th><th>Actor</th><th>Details</th></tr></thead>
           <tbody>
-            {audit.data?.map(event => (
+            {events.length === 0 && !audit.isError && <tr><td colSpan={5}>
+              {audit.isPending ? 'Loading events…' : 'No events match these filters.'}
+            </td></tr>}
+            {events.map(event => (
               <tr key={event.id}>
                 <td className="mono">{utc(event.created_at)}</td>
                 <td><span className={`badge ${event.event_type.includes('FAILED') ? 'red' : event.event_type.includes('EXECUT') ? 'green' : ''}`}>{event.event_type}</span></td>
-                <td className="mono" style={{ color: 'var(--blue-soft)' }}>{shortId(event.entity_id)}</td>
+                <td className="mono">{event.rfq_id
+                  ? <Link to={'/replay/' + event.rfq_id} title="Replay this RFQ">{shortId(event.entity_id)}</Link>
+                  : shortId(event.entity_id)}</td>
                 <td className="mono">{event.actor}</td>
                 <td className="mono" style={{ overflowWrap: 'anywhere', maxWidth: 520 }}>{JSON.stringify(event.payload)}</td>
               </tr>
@@ -125,7 +145,10 @@ export function AuditLog() {
           </tbody>
         </table>
       </section>
-      <StatusTape left={`Showing ${audit.data?.length ?? 0} events`} />
+      {audit.isError && <RequestError error={audit.error} />}
+      {audit.hasNextPage && <button className="action" disabled={audit.isFetching}
+        onClick={() => audit.fetchNextPage()}>{audit.isFetchingNextPage ? 'Loading…' : 'Load older events'}</button>}
+      <StatusTape left={`Showing ${events.length} events${history ? ' · Live updates paused' : ''}`} />
     </>
   );
 }

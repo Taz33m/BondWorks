@@ -9,10 +9,10 @@ function csvField(value: unknown) {
 
 export function auditCsv(events: AnyRecord[]) {
   const rows = [
-    ['Timestamp (UTC)', 'Event ID', 'Event Type', 'RFQ ID', 'Entity Type', 'Entity ID', 'Actor', 'Details'],
+    ['Timestamp (UTC)', 'Event ID', 'Event Type', 'RFQ ID', 'Entity Type', 'Entity ID', 'Actor', 'Details', 'Event order'],
     ...events.map(event => [
       utc(event.created_at), event.id, event.event_type, event.rfq_id, event.entity_type, event.entity_id,
-      event.actor, JSON.stringify(event.payload)
+      event.actor, JSON.stringify(event.payload), event.event_order
     ])
   ];
   return rows.map(row => row.map(csvField).join(',')).join('\r\n') + '\r\n';

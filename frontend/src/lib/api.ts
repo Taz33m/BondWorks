@@ -100,8 +100,10 @@ export const api = {
   analytics(id: string) {
     return request<AnyRecord>(`/api/trades/${id}/analytics`);
   },
-  audit(search = '', eventType = 'ALL_EVENTS') {
-    return request<AnyRecord[]>(`/api/audit-events?search=${encodeURIComponent(search)}&event_type=${eventType}`);
+  auditPage(search: string, eventType: string, before: string | null, signal: AbortSignal) {
+    const params = new URLSearchParams({ search, event_type: eventType });
+    if (before) params.set('before', before);
+    return request<{ events: AnyRecord[]; next_before: string | null }>(`/api/audit-events/page?${params}`, { signal });
   },
   eventReplay(rfqId: string) {
     return request<AnyRecord>(`/api/event-replay/rfqs/${rfqId}`);

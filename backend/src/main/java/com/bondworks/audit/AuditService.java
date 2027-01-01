@@ -1,10 +1,12 @@
 package com.bondworks.audit;
 
+import com.bondworks.common.ApiException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 import java.util.Locale;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -29,11 +31,17 @@ public class AuditService {
     }
   }
 
-  public List<Map<String, Object>> list(String search, String eventType) {
+  public record Page(List<Map<String, Object>> events, String next_before) {}
+
+  public Page page(String search, String eventType, Long before, int limit) {
+    if (limit < 1 || limit > 300 || (before != null && before <= 0)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_AUDIT_PAGE",
+          "Use a limit between 1 and 300 and a positive event cursor");
+    }
     String text = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
     String type = eventType == null || eventType.equals("ALL_EVENTS") ? "" : eventType;
-    return withPayloads(jdbc.queryForList("""
-        SELECT e.id, e.event_type, e.entity_type, e.entity_id, e.user_id,
+    var rows = jdbc.queryForList("""
+        SELECT e.id, e.event_order::text AS event_order, e.event_type, e.entity_type, e.entity_id, e.user_id,
                COALESCE(u.name, 'SYSTEM') AS actor, e.payload::text AS payload, e.created_at,
                COALESCE(q.rfq_id, t.rfq_id, CASE WHEN e.entity_type = 'RFQ' THEN e.entity_id END) AS rfq_id
         FROM audit_events e
@@ -43,9 +51,16 @@ public class AuditService {
         WHERE (? = '' OR strpos(lower(concat_ws(' ', e.event_type, e.entity_id, e.payload,
                COALESCE(u.name, 'SYSTEM'), e.user_id, q.rfq_id, t.rfq_id)), ?) > 0)
           AND (? = '' OR e.event_type = ?)
+          AND e.event_order < COALESCE(?::bigint, 9223372036854775807)
         ORDER BY e.event_order DESC
-        LIMIT 300
-        """, text, text, type, type));
+        LIMIT ?
+        """, text, text, type, type, before, limit + 1);
+    String next = null;
+    if (rows.size() > limit) {
+      rows.removeLast();
+      next = (String) rows.getLast().get("event_order");
+    }
+    return new Page(withPayloads(rows), next);
   }
 
   public List<Map<String, Object>> withPayloads(List<Map<String, Object>> events) {

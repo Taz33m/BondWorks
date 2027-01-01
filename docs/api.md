@@ -97,7 +97,9 @@ The simulator uses the latest seeded curve and rate dates. The `OPEN` and `Stabl
 
 ## Audit
 
-`GET /api/audit-events` returns the newest 300 matching events. Use `search` for an RFQ ID, actor, or payload text and `event_type` for an exact event filter. Each row contains a structured JSON payload. The workstation exports the displayed result set as CSV with UTC timestamps and full IDs.
+`GET /api/audit-events` returns the newest 300 matching events. Use `search` for an RFQ ID, actor, or payload text and `event_type` for an exact event filter. Each row contains a structured JSON payload. For older records, call `GET /api/audit-events/page?limit=100` with the same filters. The result includes `events` and `next_before`. Pass the latter as `before` on the next call, leaving filters unchanged. A null cursor marks the end. The page size defaults to 100 and accepts values from 1 to 300. Events are returned ordered by descending event order. Cursors and event order are decimal strings to preserve full precision.
+
+The workstation pauses live refresh while browsing older records. CSV Export includes all loaded matches, with UTC timestamps, full IDs and event order. Select an entity ID to replay its RFQ. Return to live feed restarts from the latest events.
 
 ## Event Replay
 
