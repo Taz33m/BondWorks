@@ -137,8 +137,12 @@ class Client:
             rfq_id, quote.id, idempotency_key=idempotency_key, expected_best_quote_id=quote.id
         )
 
+    def download_execution_evidence(self, trade_id: str) -> bytes:
+        """Return the original export bytes, preserving decimal scale and timestamp precision."""
+        return self._response("GET", f"/api/trades/{trade_id}/evidence").content
+
     def get_execution_evidence(self, trade_id: str) -> dict:
-        return self._request("GET", f"/api/trades/{trade_id}/evidence")
+        return json.loads(self.download_execution_evidence(trade_id), parse_float=Decimal)
 
     def get_execution_report(self, trade_id: str) -> ExecutionReport:
         return ExecutionReport.model_validate(self._request("GET", f"/api/trades/{trade_id}/analytics"))
@@ -172,7 +176,7 @@ class Client:
                 raise ValueError("Audit cursor did not match the last event")
             before = last
 
-    def _request(self, method: str, path: str, **kwargs):
+    def _response(self, method: str, path: str, **kwargs) -> httpx.Response:
         response = self._client.request(method, path, **kwargs)
         if response.is_error:
             try:
@@ -182,4 +186,7 @@ class Client:
             if not isinstance(body, dict):
                 body = {"message": response.text}
             raise BondWorksApiError(response.status_code, body.get("code"), body.get("message", "Request failed"))
-        return json.loads(response.content, parse_float=Decimal)
+        return response
+
+    def _request(self, method: str, path: str, **kwargs):
+        return json.loads(self._response(method, path, **kwargs).content, parse_float=Decimal)

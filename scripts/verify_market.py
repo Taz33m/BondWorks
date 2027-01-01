@@ -5,10 +5,14 @@ Creates 50 simulated trades on an unmodified seed. Uses only local HTTP APIs.
 """
 from __future__ import annotations
 
+import argparse
+import json
 import os
 import time
 from collections import Counter
-from uuid import uuid4
+from decimal import Decimal
+from pathlib import Path
+from uuid import UUID, uuid4
 
 from bondworks import Client
 
@@ -19,6 +23,11 @@ else:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--evidence-dir", type=Path, help="Save the verified JSON reports to this directory")
+    evidence_dir = parser.parse_args().evidence_dir
+    if evidence_dir:
+        evidence_dir.mkdir(parents=True, exist_ok=True)
     port = int(os.getenv("BACKEND_PORT", "8080"))
     base = f"http://127.0.0.1:{port}"
     key = os.getenv("BONDWORKS_DEMO_API_KEY", "demo-bondworks-local-key")
@@ -48,7 +57,9 @@ def main() -> None:
             trade = client.execute_quote(rfq.id, best.id, idempotency_key=retry_key, expected_best_quote_id=best.id)
             retry = client.execute_quote(rfq.id, best.id, idempotency_key=retry_key, expected_best_quote_id=best.id)
             require(trade.trade_id == retry.trade_id, f"{rfq.id}: retry was not idempotent")
-            record = client.get_execution_evidence(trade.trade_id)
+            raw = client.download_execution_evidence(trade.trade_id)
+            record = json.loads(raw, parse_float=Decimal)
+            require(record["trade_id"] == trade.trade_id and record["rfq_id"] == rfq.id, "unrelated evidence")
             verify_snapshot(record)
             require(record["selected_quote_id"] == best.id and trade.selected_quote_rank == 1, rfq.id)
             replay = client.get_replay(rfq.id)
@@ -61,6 +72,9 @@ def main() -> None:
             audit = list(client.iter_audit_events(search=rfq.id, page_size=5))
             require([e.event_type for e in reversed(audit)] == [e.event_type for e in events],
                     f"{rfq.id}: audit page order differs from replay")
+            if evidence_dir:
+                with (evidence_dir / f"bondworks-{UUID(trade.trade_id)}.json").open("xb") as file:
+                    file.write(raw)
             wins[rfq.side, best.dealer] += 1
 
         print(f"Verified {len(requests)} trades, retries, execution snapshots and replays")

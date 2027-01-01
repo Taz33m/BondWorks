@@ -180,6 +180,8 @@ The verifier recomputes quote priority, eligibility, missed savings, cover, pric
 
 Run `.venv/bin/python scripts/verify_market.py` against a local Compose stack after installing the SDK. **This adds 50 simulated trades to the local history.** It submits a $5 million buy and sell for each bond, invites every dealer, then waits six seconds after submission before selecting prices. The script retries each fill and independently checks each export's ranking, dollar costs and replay sequence.
 
+To keep the original JSON downloads, add `--evidence-dir verified-reports`. Each new successful [CI run](https://github.com/Taz33m/BondWorks/actions/workflows/ci.yml) publishes its 50 simulated reports in the **execution-evidence** artifact for 14 days. Extract the archive and pass the JSON files to the offline verifier.
+
 One run on the supplied seed produced the following results. This is a simulation check. The counts depend on which responses arrive before execution.
 
 | Winning dealer | Buys | Sells |

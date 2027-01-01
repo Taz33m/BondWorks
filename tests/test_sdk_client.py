@@ -119,3 +119,18 @@ def test_polling_budget_covers_http_waits_and_preserves_partial_board(monkeypatc
         for timeout in (float("nan"), float("inf"), -1):
             with pytest.raises(ValueError):
                 sdk.wait_for_quotes("rfq", timeout=timeout)
+
+
+def test_evidence_download_preserves_exact_json_and_handles_unavailable_reports(monkeypatch):
+    raw = b'{ "price": 101.203800, "executed_at": "2027-01-01T12:00:00.123456Z" }'
+    responses = iter([
+        httpx.Response(200, content=raw), httpx.Response(200, content=raw),
+        httpx.Response(404, json={"code": "SNAPSHOT_UNAVAILABLE", "message": "Historical trade"}),
+    ])
+    with Client() as sdk:
+        monkeypatch.setattr(sdk._client, "request", lambda *args, **kwargs: next(responses))
+        assert sdk.download_execution_evidence("trade") == raw
+        assert str(sdk.get_execution_evidence("trade")["price"]) == "101.203800"
+        with pytest.raises(BondWorksApiError) as exc:
+            sdk.download_execution_evidence("old")
+        assert exc.value.status_code == 404

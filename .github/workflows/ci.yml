@@ -74,7 +74,15 @@ jobs:
       - name: Check both sides of all seeded bonds against the running stack
         run: |
           python -m pip install -e ./python-sdk
-          python scripts/verify_market.py
+          python scripts/verify_market.py --evidence-dir verified-reports
+          python scripts/verify_evidence.py verified-reports/*.json
+      - name: Save verified simulator reports
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: execution-evidence
+          path: verified-reports/*.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Show service status on failure
         if: failure()
         run: docker compose ps -a && docker compose logs --tail 100 backend frontend
