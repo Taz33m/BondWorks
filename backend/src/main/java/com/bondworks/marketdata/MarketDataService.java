@@ -1,14 +1,19 @@
 package com.bondworks.marketdata;
 
+import com.bondworks.common.ApiException;
 import com.bondworks.common.Numbers;
 import com.fasterxml.jackson.databind.util.RawValue;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class MarketDataService {
@@ -27,6 +32,21 @@ public class MarketDataService {
         ORDER BY printed_at DESC, id DESC
         LIMIT 50
         """, bondId);
+  }
+
+  public record Preview(UUID bond_id, Instant as_of, String tape_window, long tape_print_count,
+                        BigDecimal tape_quantity, BigDecimal tape_vwap, BigDecimal recent_print_price,
+                        Instant last_print_at, RawValue tape_prints) {}
+
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public Preview preview(UUID bondId) {
+    var cutoffs = jdbc.queryForList("SELECT statement_timestamp() FROM bonds WHERE id = ?", Timestamp.class, bondId);
+    if (cutoffs.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "BOND_NOT_FOUND", "Bond not found");
+    Timestamp cutoff = cutoffs.getFirst();
+    Tape sample = benchmark(bondId, cutoff);
+    return new Preview(bondId, cutoff.toInstant(), sample.window(), sample.printCount(), sample.quantity(),
+        Numbers.scale(sample.vwap(), 6), sample.recentPrice(),
+        sample.latestAt() == null ? null : sample.latestAt().toInstant(), sample.prints());
   }
 
   public record Tape(BigDecimal recentPrice, Timestamp latestAt, BigDecimal vwap,

@@ -25,6 +25,11 @@ public class BondsController {
     return bondService.list();
   }
 
+  @GetMapping("/{id}/tape")
+  MarketDataService.Preview tape(@PathVariable UUID id) {
+    return marketDataService.preview(id);
+  }
+
   @GetMapping("/{id}/market-prints")
   List<Map<String, Object>> marketPrints(@PathVariable UUID id) {
     return marketDataService.prints(id);

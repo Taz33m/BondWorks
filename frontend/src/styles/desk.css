@@ -193,3 +193,9 @@ dialog textarea { padding: 12px !important; height: 82px !important; margin-bott
 @media (max-width: 650px) {
   .tape-evidence summary .mono { display: block; margin: 8px 0 0 16px; }
 }
+
+.ticket-tape { min-width: 0; }
+.ticket-tape .scroll-table { max-height: 315px; }
+.ticket-tape .table td, .ticket-tape .table th { padding-inline: 8px; }
+.tape-preview { display: flex; flex-wrap: wrap; padding: 14px 18px 0; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--muted); }
+.tape-preview .mono { font-size: 13px; color: var(--blue-soft); }

@@ -4,10 +4,15 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import java.sql.Timestamp;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.annotation.Transactional;
 
 class MarketTapeTest extends PostgresWorkflow {
   @Test
@@ -38,6 +43,28 @@ class MarketTapeTest extends PostgresWorkflow {
       }
     }
     assertThat(modeled).isEqualTo(22);
+  }
+
+  @Test
+  @Transactional
+  void previewHandlesMissingEmptyAndStaleTapesWithoutUsingFuturePrices() throws Exception {
+    UUID bond = jdbc.queryForObject("SELECT id FROM bonds WHERE code='TX-2033'", UUID.class);
+    String path = "/api/bonds/" + bond + "/tape";
+    var sample = read(path);
+    assertThat(sample.get("tape_prints").size()).isEqualTo(sample.get("tape_print_count").asInt());
+    assertThat(sample.get("bond_id").asText()).isEqualTo(bond.toString());
+    jdbc.update("UPDATE market_prints SET printed_at = printed_at - interval '1 day' WHERE bond_id=?", bond);
+    var old = read(path);
+    assertThat(old.get("tape_window").asText()).isEqualTo("LAST_10_PRINTS");
+    assertThat(old.get("tape_prints").size()).isEqualTo(10);
+    jdbc.update("UPDATE market_prints SET printed_at = now() + interval '1 hour' WHERE bond_id=?", bond);
+    var empty = read(path);
+    assertThat(empty.get("tape_window").asText()).isEqualTo("NO_PRINTS");
+    assertThat(empty.get("tape_prints").isEmpty()).isTrue();
+    assertThat(empty.get("tape_vwap").isNull()).isTrue();
+    assertThat(empty.get("last_print_at").isNull()).isTrue();
+    mvc.perform(get("/api/bonds/{id}/tape", UUID.randomUUID()).header("X-API-Key", KEY))
+        .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("BOND_NOT_FOUND"));
   }
 
   @Test

@@ -22,6 +22,9 @@ test('compare live quotes, explain a non-best fill, export evidence and trace it
   await page.getByRole('link', { name: 'Request UST-10Y-2036' }).click();
   await expect(page.getByRole('checkbox', { name: /^Include/ })).toHaveCount(7);
   await page.getByLabel('Time in force').selectOption('60');
+  const preview = page.getByRole('region', { name: 'Simulated market tape' });
+  await expect(preview).toContainText('VWAP');
+  await expect(preview.getByRole('table')).toContainText('101.176000');
   await capture(page, '01-new-rfq-ticket');
   await page.getByRole('button', { name: 'Submit RFQ' }).click();
   await expect(page.getByRole('button', { name: 'Execute CITI' })).toBeVisible();
@@ -100,6 +103,7 @@ test('validate a small-screen order, preserve cents and cancel the sell RFQ', as
   await page.getByLabel('Search bonds').fill('TX-2033');
   await page.getByRole('link', { name: 'Request TX-2033' }).click();
   await page.getByRole('button', { name: 'SELL', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Simulated market tape' })).toContainText('VWAP');
   const quantity = page.getByLabel('Quantity (USD)');
   await quantity.fill('-100');
   const submit = page.getByRole('button', { name: 'Submit RFQ' });

@@ -1,15 +1,33 @@
 import { money, pct, utc } from '../lib/format';
+import { printAge, type MarketPrint, type TapePreview } from '../lib/tape';
 
-export type MarketPrint = {
-  id: string;
-  bond_id: string;
-  printed_at: string;
-  created_at: string;
-  side: string;
-  source: string;
-  price: number;
-  quantity: number;
-};
+export function PreTradeTape({ tape }: { tape: TapePreview }) {
+  const fallback = tape.tape_window === 'LAST_10_PRINTS';
+  return <section aria-label="Simulated market tape" className="ticket-tape">
+    <div className="panel-header">
+      <span className="label">Simulated market tape</span>
+      <span className={fallback ? 'badge orange' : 'badge'}>{printAge(tape.last_print_at, tape.as_of)}</span>
+    </div>
+    {tape.tape_vwap == null ? <p className="explain">No eligible prints for this bond.</p> : <>
+      <div className="tape-preview">
+        <span className="mono">{tape.tape_vwap.toFixed(6)} VWAP</span>
+        <span>{tape.tape_print_count} {tape.tape_print_count === 1 ? 'print' : 'prints'} · {money(tape.tape_quantity, true)}</span>
+      </div>
+      <p className="explain">{fallback ? 'No prints in 30 minutes. Using up to 10 older prints.' : 'Last 30 minutes.'}
+        {' '}As of {utc(tape.as_of).slice(11, 19)} UTC. Recalculated at execution.</p>
+      <div className="scroll-table" tabIndex={0} role="region" aria-label="Pre-trade prints">
+        <table className="table" aria-label="Current benchmark sample">
+          <thead><tr><th>UTC</th><th>Side</th><th className="right">Size</th><th className="right">Price</th></tr></thead>
+          <tbody>{tape.tape_prints.map(row => <tr key={row.id} title={row.source + ' · ' + row.printed_at}>
+            <td className="mono">{utc(row.printed_at).slice(fallback ? 5 : 11, 16)}</td>
+            <td>{row.side}</td><td className="right mono">{money(row.quantity, true)}</td>
+            <td className="right mono">{row.price.toFixed(6)}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </>}
+  </section>;
+}
 
 export function TapeEvidence({ prints, vwap, quantity }: {
   prints?: MarketPrint[];

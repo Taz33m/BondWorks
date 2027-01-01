@@ -1,3 +1,5 @@
+import type { TapePreview } from './tape';
+
 const proxy = import.meta.env.VITE_SAME_ORIGIN === 'true';
 const API_BASE = proxy ? '' : import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080';
 
@@ -111,8 +113,8 @@ export const api = {
   dealerPerformance() {
     return request<AnyRecord>('/api/dealers/performance');
   },
-  marketPrints(bondId: string) {
-    return request<AnyRecord[]>(`/api/bonds/${bondId}/market-prints`);
+  tape(bondId: string, signal: AbortSignal) {
+    return request<TapePreview>(`/api/bonds/${bondId}/tape`, { signal });
   },
   dashboard() {
     return request<AnyRecord>('/api/dashboard');

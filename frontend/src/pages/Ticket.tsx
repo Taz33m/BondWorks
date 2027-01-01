@@ -3,7 +3,8 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Send } from 'lucide-react';
 import { api } from '../lib/api';
-import { localTime, money, parseQuantity, pct, px } from '../lib/format';
+import { money, parseQuantity, pct, px } from '../lib/format';
+import { PreTradeTape } from './Tape';
 import { Metric, RequestError } from '../shared';
 
 const demoBondCode = 'UST-10Y-2036';
@@ -34,9 +35,10 @@ export function NewRfq() {
   const effectiveDealers = (recs.data ?? [])
     .map(dealer => dealer.id as string)
     .filter(id => selectedDealers === null || selectedDealers.includes(id));
-  const prints = useQuery({
-    queryKey: ['market-prints', selectedBond?.id],
-    queryFn: () => api.marketPrints(selectedBond!.id),
+  const tape = useQuery({
+    queryKey: ['tape', selectedBond?.id],
+    queryFn: ({ signal }) => api.tape(selectedBond!.id, signal),
+    refetchInterval: 15000,
     enabled: Boolean(selectedBond?.id)
   });
   const create = useMutation({
@@ -148,23 +150,9 @@ export function NewRfq() {
               <Metric label="Est. Notional" value={money(validSize && selectedBond ? (Number(selectedBond.mid_price) / 100) * quantity : null)} />
             </div>
           </div>
-          <div className="panel-header"><span className="label">Simulated Market Tape</span><span className="badge">Seeded</span></div>
-          <div style={{ overflow: 'auto' }}>
-            <table className="table">
-              <thead><tr><th>Time</th><th className="right">Size</th><th className="right">Price</th></tr></thead>
-              <tbody>
-                {prints.isError && <tr><td colSpan={3}>Could not load market prints.</td></tr>}
-                {prints.data?.length === 0 && <tr><td colSpan={3}>No simulated prints for this bond.</td></tr>}
-                {prints.data?.slice(0, 8).map(p => (
-                  <tr key={p.id}>
-                    <td className="mono">{localTime(p.printed_at)}</td>
-                    <td className="right mono">{money(p.quantity, true)}</td>
-                    <td className="right mono">{px(p.price)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {tape.isError ? <div className="explain" role="alert">Market tape unavailable.{' '}
+            <button className="action" onClick={() => tape.refetch()}>Retry</button></div>
+            : tape.data ? <PreTradeTape tape={tape.data} /> : <p className="explain">Loading market tape…</p>}
         </aside>
       </div>
 
