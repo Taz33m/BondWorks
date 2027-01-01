@@ -424,6 +424,34 @@ class TradingWorkflowTest {
     assertThat(jdbc.queryForObject("SELECT attempts FROM outbox_events WHERE event_key = ?", Integer.class, key.toString())).isEqualTo(2);
   }
 
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+  void closingBetweenExpiryTicksPreservesExpiredQuotesAndTheirEvents(boolean fill) throws Exception {
+    UUID rfq = openRfq("UST-10Y-2036", "BUY", List.of("CITI", "JPM"));
+    await().atMost(10, SECONDS).until(() -> quotes(rfq).size() == 2);
+    var ids = quotes(rfq);
+    transactions.executeWithoutResult(tx -> {
+      // Hold the RFQ lock across the simulated deadline so the scheduled worker cannot take credit.
+      jdbc.queryForObject("SELECT id FROM rfqs WHERE id = ? FOR UPDATE", UUID.class, rfq);
+      jdbc.update("UPDATE quotes SET expires_at = clock_timestamp() WHERE id = ?", ids.getLast());
+      try {
+        if (fill) {
+          assertThat(execute(rfq, ids.getFirst(), "close").getStatus()).isEqualTo(200);
+        } else {
+          mvc.perform(post("/api/rfqs/{id}/cancel", rfq).header("X-API-Key", KEY)).andExpect(status().isOk());
+        }
+      } catch (Exception ex) {
+        throw new AssertionError(ex);
+      }
+    });
+    assertThat(jdbc.queryForList("SELECT status FROM quotes WHERE rfq_id = ? ORDER BY price", String.class, rfq))
+        .containsExactly(fill ? "EXECUTED" : "INACTIVE", "EXPIRED");
+    assertThat(eventTypes(rfq)).containsOnlyOnce("QUOTE_EXPIRED")
+        .containsSubsequence("QUOTE_EXPIRED", fill ? "QUOTE_EXECUTED" : "RFQ_CANCELLED");
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox_events WHERE event_key = ? AND topic = 'quote.expired'",
+        Integer.class, ids.getLast().toString())).isOne();
+  }
+
   @Test
   void quoteSnapshotExcludesExpiredQuotesAndPreservesTheActualCostAndRationale() throws Exception {
     UUID rfq = openRfq("UST-10Y-2036", "BUY", List.of("CITI", "JPM", "GS"));

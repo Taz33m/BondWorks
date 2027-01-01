@@ -5,14 +5,16 @@ import com.bondworks.audit.AuditService;
 import com.bondworks.auth.AuthContext;
 import com.bondworks.auth.CurrentUser;
 import com.bondworks.cache.QuoteBoardCacheService;
-import com.bondworks.common.ApiException;
 import com.bondworks.common.AfterCommit;
-import com.bondworks.rfq.RfqGuard;
+import com.bondworks.common.ApiException;
 import com.bondworks.events.OutboxService;
+import com.bondworks.quotes.QuoteExpiry;
+import com.bondworks.rfq.RfqGuard;
 import com.bondworks.websocket.RfqMessagingService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.security.MessageDigest;
+import java.sql.Timestamp;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ExecutionService {
   private final JdbcTemplate jdbc;
   private final RfqGuard guard;
+  private final QuoteExpiry quoteExpiry;
   private final ObjectMapper objectMapper;
   private final AnalyticsService analyticsService;
   private final ExecutionEvidence evidence;
@@ -37,6 +40,7 @@ public class ExecutionService {
   public ExecutionService(
       JdbcTemplate jdbc,
       RfqGuard guard,
+      QuoteExpiry quoteExpiry,
       ObjectMapper objectMapper,
       AnalyticsService analyticsService,
       ExecutionEvidence evidence,
@@ -46,6 +50,7 @@ public class ExecutionService {
       QuoteBoardCacheService quoteBoardCacheService) {
     this.jdbc = jdbc;
     this.guard = guard;
+    this.quoteExpiry = quoteExpiry;
     this.objectMapper = objectMapper;
     this.analyticsService = analyticsService;
     this.evidence = evidence;
@@ -138,6 +143,7 @@ public class ExecutionService {
         selected.get("yield_value"),
         rfq.get("settlement_date"), bestQuote.get("decision_time"));
 
+    quoteExpiry.expireThrough(rfqId, (Timestamp) bestQuote.get("decision_time"));
     jdbc.update("UPDATE rfqs SET status = 'EXECUTED' WHERE id = ?", rfqId);
     jdbc.update("UPDATE quotes SET status = 'EXECUTED' WHERE id = ?", quoteId);
     jdbc.update("UPDATE quotes SET status = 'INACTIVE' WHERE rfq_id = ? AND id <> ? AND status = 'ACTIVE'", rfqId, quoteId);

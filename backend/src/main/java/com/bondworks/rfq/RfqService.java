@@ -9,13 +9,15 @@ import com.bondworks.common.AfterCommit;
 import com.bondworks.common.ApiException;
 import com.bondworks.events.OutboxService;
 import com.bondworks.quotes.DealerSimulator;
+import com.bondworks.quotes.QuoteExpiry;
 import com.bondworks.websocket.RfqMessagingService;
 import java.math.BigDecimal;
 import java.sql.Date;
+import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.util.LinkedHashSet;
-import java.util.Locale;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -28,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class RfqService {
   private final JdbcTemplate jdbc;
   private final RfqGuard guard;
+  private final QuoteExpiry quoteExpiry;
   private final BondService bondService;
   private final AuditService auditService;
   private final OutboxService outboxService;
@@ -38,6 +41,7 @@ public class RfqService {
   public RfqService(
       JdbcTemplate jdbc,
       RfqGuard guard,
+      QuoteExpiry quoteExpiry,
       BondService bondService,
       AuditService auditService,
       OutboxService outboxService,
@@ -46,6 +50,7 @@ public class RfqService {
       QuoteBoardCacheService quoteBoardCacheService) {
     this.jdbc = jdbc;
     this.guard = guard;
+    this.quoteExpiry = quoteExpiry;
     this.bondService = bondService;
     this.auditService = auditService;
     this.outboxService = outboxService;
@@ -168,7 +173,14 @@ public class RfqService {
     CurrentUser user = AuthContext.require();
     var rfq = guard.lock(rfqId, user);
     if ("CANCELLED".equals(rfq.get("status"))) return get(rfqId);
-    jdbc.update("UPDATE rfqs SET status = 'CANCELLED' WHERE id = ?", rfqId);
+    var closed = jdbc.queryForList("""
+        UPDATE rfqs SET status = 'CANCELLED' WHERE id = ? AND expires_at > statement_timestamp()
+        RETURNING statement_timestamp()
+        """, Timestamp.class, rfqId);
+    if (closed.isEmpty()) {
+      throw new ApiException(HttpStatus.CONFLICT, "RFQ_EXPIRED", "RFQ is expired");
+    }
+    quoteExpiry.expireThrough(rfqId, closed.getFirst());
     jdbc.update("UPDATE quotes SET status = 'INACTIVE' WHERE rfq_id = ? AND status = 'ACTIVE'", rfqId);
     guard.clearSchedule(rfqId);
     auditService.record("RFQ_CANCELLED", "RFQ", rfqId, user.id(), Map.of("status", "CANCELLED"));
@@ -189,20 +201,10 @@ public class RfqService {
         ))
         ORDER BY r.expires_at LIMIT 250 FOR UPDATE SKIP LOCKED
         """, UUID.class);
+    if (due.isEmpty()) return;
+    Timestamp cutoff = jdbc.queryForObject("SELECT transaction_timestamp()", Timestamp.class);
     for (UUID rfqId : due) {
-      var expired = jdbc.queryForList("""
-          UPDATE quotes q SET status = 'EXPIRED' FROM rfqs r
-          WHERE r.id = ? AND q.rfq_id = r.id AND q.status = 'ACTIVE'
-            AND LEAST(q.expires_at, r.expires_at) <= now()
-          RETURNING q.id, q.price
-          """, rfqId);
-      for (var quote : expired) {
-        UUID quoteId = (UUID) quote.get("id");
-        auditService.record("QUOTE_EXPIRED", "QUOTE", quoteId, null, Map.of("rfq_id", rfqId, "price", quote.get("price")));
-        outboxService.enqueue("quote.expired", quoteId, Map.of("quote_id", quoteId, "rfq_id", rfqId));
-        AfterCommit.run(() -> messagingService.quote(rfqId, Map.of("event_type", "QUOTE_EXPIRED", "quote_id", quoteId, "rfq_id", rfqId)));
-        AfterCommit.run(() -> quoteBoardCacheService.removeQuote(rfqId, quoteId));
-      }
+      quoteExpiry.expireThrough(rfqId, cutoff);
       if (jdbc.update("UPDATE rfqs SET status = 'EXPIRED' WHERE id = ? AND expires_at <= now()", rfqId) == 1) {
         guard.clearSchedule(rfqId);
         auditService.record("RFQ_EXPIRED", "RFQ", rfqId, null, Map.of("status", "EXPIRED"));
