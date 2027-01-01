@@ -14,7 +14,6 @@ export function useLiveRfq(rfqId: string | undefined) {
     const refresh = () => {
       if (disposed) return;
       void queryClient.invalidateQueries({ queryKey: ['rfq', rfqId] });
-      void queryClient.invalidateQueries({ queryKey: ['quotes', rfqId] });
     };
     const client = new Client({
       brokerURL: WS_URL,

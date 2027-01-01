@@ -34,6 +34,11 @@ public class RfqController {
     return rfqService.get(id);
   }
 
+  @GetMapping("/{id}/board")
+  Map<String, Object> board(@PathVariable UUID id) {
+    return rfqService.board(id);
+  }
+
   @GetMapping("/{id}/quotes")
   List<Map<String, Object>> quotes(@PathVariable UUID id) {
     return rfqService.quotes(id);

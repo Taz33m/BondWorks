@@ -32,6 +32,10 @@ You can also supply `bond_id` and `dealer_ids` using UUIDs. A request needs a po
 
 `GET /api/rfqs` lists the latest 20 requests. `GET /api/rfqs/{id}` returns the RFQ and invited dealers. `GET /api/rfqs/{id}/quotes` returns responses ordered by receipt time, dealer code, and quote ID. Execution uses that same order to break price ties.
 
+### Live board
+
+`GET /api/rfqs/{id}/board` returns the RFQ fields, invited `dealers`, ordered `quotes` and the database timestamp `as_of`. The server reads all three datasets from one repeatable-read snapshot and evaluates deadlines at the same instant. A missing RFQ returns HTTP 404. Use this endpoint after a notification or reconnect. Each execution still checks the current state under the RFQ lock.
+
 ## Cancel
 
 `POST /api/rfqs/{id}/cancel` cancels an open RFQ and deactivates its quotes. Another cancellation returns the cancelled RFQ. An executed or expired RFQ returns HTTP 409. Only the owner or a demo administrator can cancel or execute an RFQ.

@@ -1,5 +1,12 @@
 import type { AnyRecord } from './api';
 
+// Use elapsed time since the server sample. The workstation clock can be minutes off.
+export function boardTime(snapshot: AnyRecord | undefined, monotonicNow: number) {
+  const asOf = Date.parse(snapshot?.as_of ?? '');
+  if (!Number.isFinite(asOf) || !Number.isFinite(snapshot?.sampledAt)) return Date.now();
+  return asOf + Math.max(0, monotonicNow - snapshot!.sampledAt);
+}
+
 export function countdown(expiresAt: string | undefined, now: number) {
   const end = Date.parse(expiresAt ?? '');
   if (!Number.isFinite(end)) return '--';

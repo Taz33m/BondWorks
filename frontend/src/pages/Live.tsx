@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { TimerReset } from 'lucide-react';
 import { api, type AnyRecord } from '../lib/api';
-import { countdown, quoteBoard } from '../lib/quotes';
+import { boardTime, countdown, quoteBoard } from '../lib/quotes';
 import { bps, money, ms, pct, px } from '../lib/format';
 import { useLiveRfq } from '../lib/useLiveRfq';
 import { Loading, Metric, RequestError, statusTone, shortId } from '../shared';
@@ -21,24 +21,31 @@ export function LiveRfq() {
   const { id } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const rfq = useQuery({ queryKey: ['rfq', id], queryFn: () => api.rfq(id!), enabled: Boolean(id), refetchInterval: 3000 });
-  const quotes = useQuery({ queryKey: ['quotes', id], queryFn: () => api.quotes(id!), enabled: Boolean(id), refetchInterval: 2500 });
+  const rfq = useQuery({
+    queryKey: ['rfq', id],
+    queryFn: ({ signal }) => api.board(id!, signal),
+    enabled: Boolean(id),
+    refetchInterval: query => ['EXECUTED', 'EXPIRED', 'CANCELLED'].includes(query.state.data?.status) ? false : 2500
+  });
+  const quotes: AnyRecord[] = rfq.data?.quotes ?? [];
   const [targetId, setTargetId] = useState<string | null>(null);
-  const now = useClock();
-  const { open, rows, best, active } = quoteBoard(rfq.data, quotes.data ?? [], now);
+  const now = boardTime(rfq.data, useClock());
+  const { open, rows, best, active } = quoteBoard(rfq.data, quotes, now);
   const connected = useLiveRfq(open ? id : undefined);
   const rationaleTarget = active.find(q => q.id === targetId);
-  const responseRate = `${new Set(quotes.data?.map(q => q.dealer)).size} / ${rows.length} DEALERS`;
+  const responseRate = `${new Set(quotes.map(q => q.dealer)).size} / ${rows.length} DEALERS`;
   const dispersion = quoteDispersion(active, rfq.data?.mid_price);
   const refresh = () => {
-    for (const key of ['rfq', 'quotes', 'event-replay']) {
+    for (const key of ['rfq', 'event-replay']) {
       void queryClient.invalidateQueries({ queryKey: [key, id] });
     }
     void queryClient.invalidateQueries({ queryKey: ['rfqs'] });
   };
   const cancel = useMutation({
     mutationFn: () => api.cancel(id!),
-    onSuccess: data => queryClient.setQueryData(['rfq', id], data),
+    onSuccess: data => queryClient.setQueryData(['rfq', id], (previous: AnyRecord | undefined) => ({
+      ...previous, ...data, sampledAt: performance.now()
+    })),
     onSettled: refresh
   });
   const execute = useMutation({
@@ -59,7 +66,7 @@ export function LiveRfq() {
   });
   const busy = execute.isPending || cancel.isPending;
   function executeQuote(quote: AnyRecord, rationale?: AnyRecord) {
-    if (!busy && open && !rfq.isError && !quotes.isError) {
+    if (!busy && open && !rfq.isError) {
       execute.mutate({ quote, rationale: { ...rationale, expected_best_quote_id: best?.id }, key: crypto.randomUUID() });
     }
   }
@@ -69,7 +76,7 @@ export function LiveRfq() {
   const displayStatus = !open && ['OPEN', 'QUOTING'].includes(rfq.data?.status) ? 'EXPIRED' : rfq.data?.status;
 
   const ticket = rfq.data!;
-  const disabled = busy || quotes.isError || rfq.isError;
+  const disabled = busy || rfq.isError;
   const remaining = Math.max(0, Date.parse(ticket.expires_at) - now);
   const sorted = [...active, ...rows.filter(row => row.status !== 'ACTIVE')];
   return <>
@@ -125,8 +132,8 @@ export function LiveRfq() {
         <span>{!open ? displayStatus : connected ? '● Live updates' : 'Polling'}</span>
       </footer>
     </section>
-    {(execute.error || cancel.error || quotes.error || rfq.error) && !rationaleTarget &&
-      <RequestError error={(execute.error ?? cancel.error ?? quotes.error ?? rfq.error)!} />}
+    {(execute.error || cancel.error || rfq.error) && !rationaleTarget &&
+      <RequestError error={(execute.error ?? cancel.error ?? rfq.error)!} />}
     {rationaleTarget && <RationaleModal quote={rationaleTarget} best={best} busy={disabled}
       onClose={() => { setTargetId(null); execute.reset(); }}
       onSubmit={r => executeQuote(rationaleTarget, r)} />}
@@ -175,9 +182,9 @@ function RationaleModal({ quote, best, busy, onClose, onSubmit }: RationaleProps
 }
 
 function useClock() {
-  const [now, setNow] = useState(Date.now);
+  const [now, setNow] = useState(() => performance.now());
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 250);
+    const timer = window.setInterval(() => setNow(performance.now()), 250);
     return () => window.clearInterval(timer);
   }, []);
   return now;

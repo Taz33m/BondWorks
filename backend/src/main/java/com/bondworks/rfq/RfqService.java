@@ -24,6 +24,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -99,9 +100,17 @@ public class RfqService {
     return get(rfqId);
   }
 
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public Map<String, Object> board(UUID rfqId) {
+    var board = get(rfqId);
+    board.put("quotes", quotes(rfqId, (Timestamp) board.get("as_of")));
+    return board;
+  }
+
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Map<String, Object> get(UUID rfqId) {
     List<Map<String, Object>> rows = jdbc.queryForList("""
-        SELECT r.id, r.side, r.quantity,
+        SELECT r.id, r.side, r.quantity, statement_timestamp() AS as_of,
                CASE WHEN r.status IN ('OPEN','QUOTING') AND r.expires_at <= statement_timestamp()
                     THEN 'EXPIRED' ELSE r.status END AS status,
                r.time_in_force_seconds, r.settlement_date,
@@ -155,9 +164,13 @@ public class RfqService {
   }
 
   public List<Map<String, Object>> quotes(UUID rfqId) {
+    return quotes(rfqId, null);
+  }
+
+  private List<Map<String, Object>> quotes(UUID rfqId, Timestamp asOf) {
     return jdbc.queryForList("""
         SELECT q.id, q.rfq_id, q.side, q.price, q.yield_value, q.spread_bps, q.quantity,
-               CASE WHEN q.status = 'ACTIVE' AND LEAST(r.expires_at, q.expires_at) <= statement_timestamp() THEN 'EXPIRED'
+               CASE WHEN q.status = 'ACTIVE' AND LEAST(r.expires_at, q.expires_at) <= COALESCE(?::timestamptz, statement_timestamp()) THEN 'EXPIRED'
                     ELSE q.status END AS status, q.received_at, q.expires_at, q.latency_ms, q.response_latency_ms, q.quote_reason,
                d.id AS dealer_id, d.code AS dealer, d.name AS dealer_name
         FROM quotes q
@@ -165,7 +178,7 @@ public class RfqService {
         JOIN dealers d ON d.id = q.dealer_id
         WHERE q.rfq_id = ?
         ORDER BY q.received_at, d.code, q.id
-        """, rfqId);
+        """, asOf, rfqId);
   }
 
   @Transactional

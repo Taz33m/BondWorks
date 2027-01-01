@@ -7,6 +7,8 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -24,7 +26,8 @@ public class EventReplayController {
   }
 
   @GetMapping("/rfqs/{rfqId}")
-  Map<String, Object> replay(@PathVariable UUID rfqId) {
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public Map<String, Object> replay(@PathVariable UUID rfqId) {
     List<Map<String, Object>> rfqs = jdbc.queryForList("""
         SELECT r.id, CASE WHEN r.status IN ('OPEN','QUOTING') AND r.expires_at <= statement_timestamp()
                     THEN 'EXPIRED' ELSE r.status END AS status,

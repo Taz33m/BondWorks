@@ -66,11 +66,11 @@ export const api = {
   rfqs() {
     return request<AnyRecord[]>('/api/rfqs');
   },
-  rfq(id: string) {
-    return request<AnyRecord>(`/api/rfqs/${id}`);
-  },
-  quotes(id: string) {
-    return request<AnyRecord[]>(`/api/rfqs/${id}/quotes`);
+  async board(id: string, signal?: AbortSignal) {
+    const start = performance.now();
+    const snapshot = await request<AnyRecord>(`/api/rfqs/${id}/board`, { signal });
+    // Estimate the time of the server sample at the midpoint of the round trip.
+    return { ...snapshot, sampledAt: (start + performance.now()) / 2 } as AnyRecord;
   },
   execute(rfqId: string, body: AnyRecord, key: string) {
     return request<AnyRecord>(`/api/rfqs/${rfqId}/execute`, {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countdown, quoteBoard } from './quotes';
+import { boardTime, countdown, quoteBoard } from './quotes';
 
 const now = Date.parse('2027-01-01T12:00:00Z');
 const expires_at = new Date(now + 90_000).toISOString();
@@ -28,6 +28,12 @@ describe('live RFQ', () => {
       expect(board.rows.map(row => row.status)).toEqual(['INACTIVE', 'INACTIVE', 'NO RESPONSE']);
     }
     expect(quoteBoard(rfq, [quote], now + 90_000).open).toBe(false);
+  });
+  it('measures expiry against the server sample despite clock skew or an old render tick', () => {
+    const snapshot = { as_of: new Date(now).toISOString(), sampledAt: 500 };
+    expect(boardTime(snapshot, 250)).toBe(now);
+    expect(boardTime(snapshot, 1500)).toBe(now + 1000);
+    expect(quoteBoard(rfq, [quote], boardTime(snapshot, 90_500)).open).toBe(false);
   });
   it('uses minutes and does not show zero while a partial second remains', () => {
     expect(countdown(expires_at, now)).toBe('01:30');
