@@ -1,13 +1,65 @@
-# BondWorks
+<p align="center">
+  <img src="docs/logo-readme.png" alt="BondWorks logo" width="560" />
+</p>
 
-[![CI](https://github.com/Taz33m/BondWorks/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Taz33m/BondWorks/actions/workflows/ci.yml)
-[![License](https://img.shields.io/github/license/Taz33m/BondWorks)](LICENSE)
+<h1 align="center">BondWorks</h1>
 
-**A fixed-income request-for-quote simulator that records the prices available when you trade.** Invite dealers, compare live bids or offers, and inspect the dollar cost of your choice after the quotes expire.
+<p align="center">
+  A fixed-income RFQ simulator. Compare live dealer quotes, execute a simulated trade<br />
+  and see exactly what your choice cost.
+</p>
 
-[Run locally](#running-locally) · [Two-minute walkthrough](docs/demo-script.md) · [Screenshots](docs/screenshots/README.md) · [Architecture](docs/architecture.md) · [API](docs/api.md) · [Earlier video demo](https://youtu.be/SVm1ZUcQQw4)
+<p align="center">
+  <a href="https://github.com/Taz33m/BondWorks/actions/workflows/ci.yml">
+    <img alt="CI" src="https://github.com/Taz33m/BondWorks/actions/workflows/ci.yml/badge.svg?branch=main" />
+  </a>
+  <img alt="Java 21" src="https://img.shields.io/badge/Java-21-0f172a?logo=openjdk" />
+  <img alt="React" src="https://img.shields.io/badge/React-TypeScript-2563eb?logo=react" />
+  <img alt="Docker" src="https://img.shields.io/badge/Docker-Compose-0891b2?logo=docker" />
+  <a href="LICENSE">
+    <img alt="License" src="https://img.shields.io/github/license/Taz33m/BondWorks" />
+  </a>
+</p>
 
-[![Execution report showing JPM in third place and $1,061.85 of missed savings](docs/screenshots/03-trade-analytics.png)](docs/screenshots/README.md)
+<p align="center">
+  <a href="https://youtu.be/SVm1ZUcQQw4">
+    <img alt="Watch the earlier demo on YouTube" src="https://img.shields.io/badge/Watch%20Demo-YouTube-c4302b?style=for-the-badge&logo=youtube" />
+  </a>
+  <a href="docs/architecture.md">
+    <img alt="Architecture" src="https://img.shields.io/badge/Architecture-System%20Design-111827?style=for-the-badge" />
+  </a>
+  <a href="docs/api.md">
+    <img alt="API docs" src="https://img.shields.io/badge/API-Reference-374151?style=for-the-badge" />
+  </a>
+</p>
+
+<p align="center">
+  <a href="#running-locally"><strong>Run locally</strong></a> ·
+  <a href="docs/demo-script.md">Two-minute walkthrough</a> ·
+  <a href="#visual-tour">Visual tour</a> ·
+  <a href="#python-sdk">Python SDK</a> ·
+  <a href="#tests">Tests</a>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/02-live-rfq-blotter.png">
+    <img src="docs/screenshots/02-live-rfq-blotter.png" alt="BondWorks live RFQ blotter" width="100%" />
+  </a>
+</p>
+
+## Visual tour
+
+The [browser test](frontend/e2e/workstation.spec.ts) captures these screens from a running Compose stack. Click any image for the full view. The [capture notes](docs/screenshots/README.md) identify the build and the [original design mockups](docs/reference/stitch_institutional_rfq_trading_workstation).
+
+| 01 · Find a bond | 02 · Invite dealers |
+| --- | --- |
+| [![Desk overview with bond search and Treasury curve](docs/screenshots/00-overview.png)](docs/screenshots/00-overview.png) | [![Five-million-dollar ticket with seven dealers selected](docs/screenshots/01-new-rfq-ticket.png)](docs/screenshots/01-new-rfq-ticket.png) |
+| **03 · Compare live offers** | **04 · Review the fill** |
+| [![Citi leads a live Treasury auction](docs/screenshots/02-live-rfq-blotter.png)](docs/screenshots/02-live-rfq-blotter.png) | [![JPM fills at rank three with $1,061.85 missed savings](docs/screenshots/03-trade-analytics.png)](docs/screenshots/03-trade-analytics.png) |
+| **05 · Trace the decision** | **06 · Compare dealers** |
+| [![Audit events for the same RFQ](docs/screenshots/04-audit-log.png)](docs/screenshots/04-audit-log.png) | [![Dealer response rates, win rates and latency](docs/screenshots/05-dealer-performance.png)](docs/screenshots/05-dealer-performance.png) |
+
+## What did the faster quote cost?
 
 In this [recorded browser run](https://github.com/Taz33m/BondWorks/actions/runs/53183020756), JPM responded first. Citi offered a better price shortly afterward. On a $5 million Treasury buy, selecting JPM cost **$1,061.85** more. Bond prices are quoted per $100 of face value.
 
@@ -34,10 +86,6 @@ Open [BondWorks](http://localhost:5173) and choose **Continue as Trader**. Two h
 3. Review the price difference, choose a rationale and execute. Download the evidence and compare it with the audit log.
 4. Search for `TX-2033` on Overview. Compare a buy and a sell of the same size to see inventory change the winning dealer.
 
-| [Desk overview](docs/screenshots/00-overview.png) | [Live quote board](docs/screenshots/02-live-rfq-blotter.png) |
-| --- | --- |
-| ![Bond search and Treasury curve](docs/screenshots/00-overview.png) | ![Active offers with time to expiry](docs/screenshots/02-live-rfq-blotter.png) |
-
 The UI runs on port 5173, the API on 8080 and [Redpanda Console](http://localhost:8081) on 8081. Compose binds host ports to loopback. Copy [`.env.example`](.env.example) to `.env` to override defaults. Use `docker compose down` to stop the stack and keep its database.
 
 ## How quotes work
@@ -49,7 +97,27 @@ The seed contains 25 bonds across five sectors and seven simulated dealers.
 - **Execution.** Lower offers win buys and higher bids win sells. Earlier receipt breaks price ties. A changed leader requires the workstation user to review prices again. A non-best choice requires a rationale.
 - **Measurement.** Dealer win rate is fills divided by quotes received. The response rate uses invitations as the denominator. [Execution quality](docs/execution-quality-dashboard.md) includes slippage, price dispersion, cover distance and missed savings.
 
-## Engineering decisions
+## Technical architecture
+
+```mermaid
+flowchart LR
+  Desk["React workstation"] <-->|REST and STOMP via Nginx| API["Spring Boot"]
+  SDK["Python SDK"] -->|HTTP| API
+  API --> RFQ["RFQ service"]
+  RFQ -->|Schedule| Sim["Dealer simulator"]
+  API --> Trade["Execution and analytics"]
+  RFQ --> DB[("PostgreSQL")]
+  Sim -->|Quote and audit| DB
+  Trade -->|Trade and evidence| DB
+  Sim --> Cache[("Redis cache")]
+  Sim -->|Notify after commit| API
+  DB -->|Outbox rows| Publisher["Scheduled publisher"]
+  Publisher -->|Optional| Topics["Redpanda / Kafka"]
+```
+
+Spring Boot schedules dealer responses and recovers overdue invitations from PostgreSQL. The workstation refreshes quotes after WebSocket notifications. The audit log drives replay even when the broker is offline.
+
+### Engineering decisions
 
 | Problem | Implementation |
 | --- | --- |
@@ -61,6 +129,19 @@ The seed contains 25 bonds across five sectors and seven simulated dealers.
 | Quotes expire after execution | An [execution snapshot](backend/src/main/java/com/bondworks/execution/ExecutionEvidence.java) preserves eligible prices and costs. A separate ordered audit log records lifecycle events. |
 
 Java 21 and Spring Boot handle execution, PostgreSQL and Flyway manage state, and Redis caches quote boards. React and TypeScript power the workstation. Nginx serves the built frontend and proxies the API and WebSocket. See the [system diagram](docs/architecture.md) and [data model](docs/data-model.md).
+
+## API surface
+
+| Workflow | Endpoint |
+| --- | --- |
+| Start a demo session | `POST /api/auth/demo-login` |
+| Choose an instrument and counterparties | `GET /api/bonds` · `GET /api/rfqs/recommendations` |
+| Request and compare prices | `POST /api/rfqs` · `GET /api/rfqs/{id}/quotes` |
+| Close the auction | `POST /api/rfqs/{id}/execute` · `POST /api/rfqs/{id}/cancel` |
+| Inspect the decision | `GET /api/trades/{id}/analytics` · `GET /api/trades/{id}/evidence` |
+| Replay events | `GET /api/event-replay/rfqs/{rfqId}` |
+
+See the [API reference](docs/api.md) for payloads, demo identities and retry behavior.
 
 ## Python SDK
 
@@ -119,6 +200,10 @@ With Compose running and frontend dependencies installed, run the browser tests.
 ```bash
 (cd frontend && npx playwright install chromium && npm run test:e2e)
 ```
+
+## Documentation
+
+[System design](docs/architecture.md) · [Data model](docs/data-model.md) · [Market data](docs/data-strategy.md) · [Event replay](docs/event-replay.md) · [Execution quality](docs/execution-quality-dashboard.md) · [Demo script](docs/demo-script.md) · [Earlier YouTube demo](https://youtu.be/SVm1ZUcQQw4)
 
 ## Scope
 
