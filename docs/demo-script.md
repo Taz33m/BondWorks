@@ -1,14 +1,9 @@
-# Demo Script
+# Two-minute desk walkthrough
 
-Open with:
-
-> This is BondWorks Lite, a simulated fixed-income RFQ execution workstation.
-
-1. Start on New RFQ, select `UST 4.25 2036`, BUY, `$5MM`, seven dealers.
-2. Point out recommended dealers and inventory axes.
-3. Submit RFQ.
-4. Explain that the demo uses fixed dealer spreads and delays. JPM is scheduled first, CITI offers the best price, BARC expires after three seconds, and DB does not respond.
-5. Execute best quote, or intentionally execute non-best quote to show best-execution rationale.
-6. Open analytics: selected quote rank, cover price, tape VWAP, slippage, spread paid, missed savings, latency.
-7. Open Audit Log: RFQ created, sent to dealers, quote received, rationale submitted, trade created, analytics generated.
-8. Compare BUY and SELL requests for `TX-2033` to show how simulated inventory changes the ranking. Show the architecture diagram and SDK snippet.
+1. Sign in as Trader. Under **Bond universe**, select the 2036 Treasury or open **New RFQ** to load it by default.
+2. Keep the $5 million buy and seven dealers. Set the time in force to 60 seconds and submit. This scenario has scripted spreads and delays.
+3. Watch JPM arrive first, then Citi take the lead. Barclays arrives around 4.8 seconds and expires three seconds later. Deutsche Bank stays silent.
+4. Once GS and Citi have quoted, choose JPM. The dialog previews the cost of taking its offer. Select **Faster response** and confirm the simulated fill.
+5. Check the report. JPM ranks third. Citi offered 101.182641 and JPM offered 101.203878. The difference of 0.021237 per $100 face value costs $1,061.85 on $5 million.
+6. Download the JSON evidence and open **Event replay**. Find the rationale, execution, trade and analytics events. Return to the report after the RFQ deadline and confirm the captured quotes are unchanged.
+7. Search for `TX-2033` on Overview. Compare a buy and a sell with the same size and dealers. This instrument uses side-dependent inventory, so the best dealer changes.

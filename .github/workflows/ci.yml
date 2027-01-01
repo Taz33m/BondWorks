@@ -57,6 +57,13 @@ jobs:
       - run: docker compose up -d --build --wait --wait-timeout 180 frontend
       - run: npm run test:e2e
         working-directory: frontend
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check both sides of all seeded bonds against the running stack
+        run: |
+          python -m pip install -e ./python-sdk
+          python scripts/verify_market.py
       - name: Show service status on failure
         if: failure()
         run: docker compose ps -a && docker compose logs --tail 100 backend frontend

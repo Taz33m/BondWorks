@@ -12,11 +12,12 @@ Core tables:
 - `dealer_axes`
 - `dealer_statistics_snapshot`
 - `rfqs`
-- `rfq_dealers`
+- `rfq_dealers` stores invitations and pending response times.
 - `quotes`
 - `trades`
 - `execution_analytics`
 - `execution_rationales`
+- `execution_evidence` stores one versioned JSON snapshot per new trade.
 - `market_prints`
 - `audit_events`
 - `outbox_events`
