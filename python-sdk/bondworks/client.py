@@ -4,13 +4,13 @@ import json
 import math
 import time
 from decimal import Decimal
-from typing import Iterable
+from typing import Iterable, Iterator
 from uuid import uuid4
 
 import httpx
 
 from .exceptions import BondWorksApiError
-from .models import ExecutionReport, LiveBoard, Quote, QuoteList, Rfq, Trade
+from .models import AuditEvent, ExecutionReport, LiveBoard, Quote, QuoteList, Replay, Rfq, Trade
 
 
 class Client:
@@ -127,6 +127,35 @@ class Client:
 
     def get_execution_report(self, trade_id: str) -> ExecutionReport:
         return ExecutionReport.model_validate(self._request("GET", f"/api/trades/{trade_id}/analytics"))
+
+    def get_replay(self, rfq_id: str) -> Replay:
+        return Replay.model_validate(self._request("GET", f"/api/event-replay/rfqs/{rfq_id}"))
+
+    def iter_audit_events(
+        self, *, search: str = "", event_type: str = "ALL_EVENTS", page_size: int = 100
+    ) -> Iterator[AuditEvent]:
+        """Read matching events newest first. Stop iterating to avoid requesting more pages."""
+        if type(page_size) is not int or not 1 <= page_size <= 300:
+            raise ValueError("page_size must be an integer between 1 and 300")
+        before = None
+        while True:
+            params = {"search": search, "event_type": event_type, "limit": page_size}
+            if before is not None:
+                params["before"] = str(before)
+            page = self._request("GET", "/api/audit-events/page", params=params)
+            last = before
+            for row in page["events"]:
+                event = AuditEvent.model_validate(row)
+                if last is not None and event.event_order >= last:
+                    raise ValueError("Audit events are out of order")
+                last = event.event_order
+                yield event
+            cursor = page["next_before"]
+            if cursor is None:
+                return
+            if last == before or str(last) != cursor:
+                raise ValueError("Audit cursor did not match the last event")
+            before = last
 
     def _request(self, method: str, path: str, **kwargs):
         response = self._client.request(method, path, **kwargs)

@@ -96,3 +96,33 @@ class ExecutionReport(BaseModel):
     last_print_at: AwareDatetime | None = None
     execution_vs_tape_bps: Decimal | None = None
     missed_savings_usd: Decimal | None = None
+
+
+class AuditEvent(BaseModel):
+    id: str
+    event_order: int
+    event_type: str
+    entity_id: str
+    entity_type: str
+    rfq_id: str | None
+    actor: str
+    payload: dict[str, Any] | None
+    created_at: AwareDatetime
+
+
+class ReplayEvent(BaseModel):
+    sequence: int
+    occurred_at: AwareDatetime
+    phase: str
+    event_type: str
+    entity_type: str
+    entity_id: str
+    actor: str
+    payload: dict[str, Any] | None
+    summary: str
+
+
+class Replay(BaseModel):
+    rfq: Rfq
+    events: list[ReplayEvent]
+    phase_order: list[str]

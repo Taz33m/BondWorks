@@ -101,6 +101,19 @@ The simulator uses the latest seeded curve and rate dates. The `OPEN` and `Stabl
 
 The workstation pauses live refresh while browsing older records. CSV Export includes all loaded matches, with UTC timestamps, full IDs and event order. Select an entity ID to replay its RFQ. Return to live feed restarts from the latest events.
 
+The Python SDK supports both chronological replay and lazy, newest-first audit queries. The following example uses the ID of an existing RFQ.
+
+```python
+from bondworks import Client
+
+with Client() as desk:
+    replay = desk.get_replay(rfq_id)
+    for step in replay.events:
+        print(step.sequence, step.summary)
+    for event in desk.iter_audit_events(search=rfq_id, event_type="TRADE_CREATED"):
+        print(event.created_at, event.actor, event.entity_id)
+```
+
 ## Event Replay
 
 `GET /api/event-replay/rfqs/{rfqId}`

@@ -55,11 +55,16 @@ def main() -> None:
             record = client.get_execution_evidence(trade.trade_id)
             verify_snapshot(record)
             require(record["selected_quote_id"] == best.id and trade.selected_quote_rank == 1, rfq.id)
-            events = api.get(f"event-replay/rfqs/{rfq.id}").raise_for_status().json()["events"]
-            require([e["sequence"] for e in events] == list(range(1, len(events) + 1)), rfq.id)
-            require([e["event_type"] for e in events][-3:] ==
+            replay = client.get_replay(rfq.id)
+            require(replay.rfq.id == rfq.id and replay.rfq.status == "EXECUTED", rfq.id)
+            events = replay.events
+            require([e.sequence for e in events] == list(range(1, len(events) + 1)), rfq.id)
+            require([e.event_type for e in events][-3:] ==
                     ["QUOTE_EXECUTED", "TRADE_CREATED", "ANALYTICS_GENERATED"], rfq.id)
-            require(sum(e["event_type"] == "TRADE_CREATED" for e in events) == 1, rfq.id)
+            require(sum(e.event_type == "TRADE_CREATED" for e in events) == 1, rfq.id)
+            audit = list(client.iter_audit_events(search=rfq.id, page_size=5))
+            require([e.event_type for e in reversed(audit)] == [e.event_type for e in events],
+                    f"{rfq.id}: audit page order differs from replay")
             wins[rfq.side, best.dealer] += 1
 
         print(f"Verified {len(requests)} trades, retries, execution snapshots and replays")
