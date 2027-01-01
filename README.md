@@ -121,7 +121,7 @@ Spring Boot schedules dealer responses and recovers overdue invitations from Pos
 
 | Problem | Implementation |
 | --- | --- |
-| Two trades reach one RFQ concurrently | PostgreSQL locks the RFQ first, then the chosen quote. A unique constraint enforces one fill. The [concurrency test](backend/src/test/java/com/bondworks/TradingWorkflowTest.java) waits until both competing requests reach the lock. |
+| Two trades reach one RFQ concurrently | PostgreSQL locks the RFQ first, then the chosen quote. A unique constraint enforces one fill. The [concurrency test](backend/src/test/java/com/bondworks/ConcurrentExecutionTest.java) waits until both competing requests reach the lock. |
 | An execution response is lost | The API stores the successful response for 24 hours. The same user, key and request return the same trade. Changed inputs return a conflict. |
 | The backend restarts mid-auction | PostgreSQL stores due times for pending responses. The local timer and recovery worker claim the same invitation under the RFQ lock. |
 | A browser reconnects or misses a quote | STOMP notifications trigger a refresh of the persisted board. Polling provides a fallback. |

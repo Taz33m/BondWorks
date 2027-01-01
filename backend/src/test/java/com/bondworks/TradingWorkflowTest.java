@@ -13,12 +13,8 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.bondworks.cache.QuoteBoardCacheService;
 import com.bondworks.events.OutboxService;
-import com.bondworks.marketdata.MarketDataService;
-import com.bondworks.quotes.DealerSimulator;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Timestamp;
@@ -27,47 +23,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
-import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
 
-@SpringBootTest(properties = {
-    "spring.datasource.url=${BONDWORKS_TEST_DATABASE_URL:jdbc:tc:postgresql:16-alpine:///bondworks_test}",
-    "bondworks.demo-api-key=demo-bondworks-local-key",
-    "bondworks.kafka-enabled=false"
-})
-@AutoConfigureMockMvc
-class TradingWorkflowTest {
-  private static final String KEY = "demo-bondworks-local-key";
-
-  @DynamicPropertySource
-  static void isolateDatabase(DynamicPropertyRegistry registry) {
-    String schema = "test_" + UUID.randomUUID().toString().replace("-", "");
-    registry.add("spring.flyway.default-schema", () -> schema);
-    registry.add("spring.datasource.hikari.schema", () -> schema);
-  }
-
-  @Autowired MockMvc mvc;
-  @Autowired DealerSimulator simulator;
-  @Autowired MarketDataService marketData;
-  @Autowired JdbcTemplate jdbc;
-  @Autowired ObjectMapper json;
-  @Autowired TransactionTemplate transactions;
-  @MockitoBean QuoteBoardCacheService cache;
-
+class TradingWorkflowTest extends PostgresWorkflow {
   @Test
   @Transactional
   void tapeUsesOnlyValidPrintsAvailableAtTheDecision() {
@@ -112,37 +74,6 @@ class TradingWorkflowTest {
     assertThat(tape.printCount()).isEqualTo(10);
     assertThat(tape.vwap()).isEqualByComparingTo("105.5");
     assertThat(tape.recentPrice()).isEqualByComparingTo("101");
-  }
-
-  @Test
-  void competingExecutionsCreateOneTradeAndOneReport() throws Exception {
-    UUID rfq = openRfq("UST-10Y-2036", "BUY", List.of("CITI", "JPM"));
-    await().atMost(10, SECONDS).until(() -> quotes(rfq).size() == 2);
-    List<UUID> quotes = quotes(rfq);
-    try (var workers = Executors.newFixedThreadPool(2)) {
-      var attempts = transactions.execute(tx -> {
-        // Keep both requests at the RFQ lock until PostgreSQL sees two competing sessions.
-        jdbc.queryForObject("SELECT id FROM rfqs WHERE id = ? FOR UPDATE", UUID.class, rfq);
-        var first = workers.submit(() -> execute(rfq, quotes.getFirst(), "first"));
-        var second = workers.submit(() -> execute(rfq, quotes.getLast(), "second"));
-        await().pollInSameThread().atMost(10, SECONDS).until(() -> jdbc.queryForObject("""
-            SELECT COUNT(DISTINCT pid) FROM pg_locks
-            WHERE relation = 'rfqs'::regclass AND mode = 'RowShareLock' AND pid <> pg_backend_pid()
-            """, Integer.class) == 2);
-        return List.of(first, second);
-      });
-      var a = attempts.getFirst().get(10, SECONDS);
-      var b = attempts.getLast().get(10, SECONDS);
-      assertThat(List.of(a.getStatus(), b.getStatus())).containsExactlyInAnyOrder(200, 409);
-      var rejected = a.getStatus() == 409 ? a : b;
-      assertThat(json.readTree(rejected.getContentAsString()).get("code").asText()).isEqualTo("RFQ_ALREADY_EXECUTED");
-    }
-    assertThat(jdbc.queryForObject("SELECT count(*) FROM trades WHERE rfq_id = ?", Integer.class, rfq)).isOne();
-    assertThat(jdbc.queryForObject("""
-        SELECT count(*) FROM execution_analytics a JOIN trades t ON t.id = a.trade_id WHERE t.rfq_id = ?
-        """, Integer.class, rfq)).isOne();
-    assertThat(jdbc.queryForList("SELECT status FROM quotes WHERE rfq_id = ?", String.class, rfq))
-        .containsExactlyInAnyOrder("EXECUTED", "INACTIVE");
   }
 
   @Test
@@ -320,29 +251,6 @@ class TradingWorkflowTest {
         .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("RFQ_EXPIRED"));
     mvc.perform(post("/api/rfqs/cccccccc-0000-0000-0000-000000000001/cancel").header("X-API-Key", KEY))
         .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("RFQ_ALREADY_EXECUTED"));
-  }
-
-  @Test
-  void timeSpentWaitingForTheRfqLockCountsTowardExpiry() throws Exception {
-    UUID rfq = openRfq("UST-10Y-2036", "BUY", List.of("JPM"));
-    await().atMost(10, SECONDS).until(() -> quotes(rfq).size() == 1);
-    UUID quote = quotes(rfq).getFirst();
-    try (var workers = Executors.newSingleThreadExecutor()) {
-      var attempt = transactions.execute(tx -> {
-        jdbc.queryForObject("SELECT id FROM rfqs WHERE id = ? FOR UPDATE", UUID.class, rfq);
-        var future = workers.submit(() -> execute(rfq, quote, "delayed"));
-        await().pollInSameThread().atMost(10, SECONDS).until(() -> jdbc.queryForObject("""
-            SELECT count(*) FROM pg_locks WHERE relation = 'rfqs'::regclass
-            AND mode = 'RowShareLock' AND pid <> pg_backend_pid()
-            """, Integer.class) == 1);
-        jdbc.update("UPDATE rfqs SET expires_at = clock_timestamp() WHERE id = ?", rfq);
-        return future;
-      });
-      var response = attempt.get(10, SECONDS);
-      assertThat(response.getStatus()).isEqualTo(409);
-      assertThat(json.readTree(response.getContentAsString()).get("code").asText()).isEqualTo("RFQ_EXPIRED");
-      assertThat(jdbc.queryForObject("SELECT count(*) FROM trades WHERE rfq_id = ?", Integer.class, rfq)).isZero();
-    }
   }
 
   @Test
@@ -589,42 +497,4 @@ class TradingWorkflowTest {
         """, String.class, rfq);
   }
 
-  private List<String> eventTypes(UUID rfq) throws Exception {
-    JsonNode events = read("/api/event-replay/rfqs/" + rfq).get("events");
-    for (int i = 0; i < events.size(); i++) {
-      assertThat(events.get(i).get("sequence").asInt()).isEqualTo(i + 1);
-    }
-    return events.findValuesAsText("event_type");
-  }
-
-  private JsonNode read(String path) throws Exception {
-    var response = mvc.perform(get(path).header("X-API-Key", KEY))
-        .andExpect(status().isOk()).andReturn().getResponse();
-    return json.readTree(response.getContentAsString());
-  }
-
-  private UUID openRfq(String bond, String side, List<String> dealers) throws Exception {
-    return openRfq(bond, side, dealers, 5_000_000);
-  }
-
-  private UUID openRfq(String bond, String side, List<String> dealers, long quantity) throws Exception {
-    var response = mvc.perform(post("/api/rfqs").header("X-API-Key", KEY)
-        .contentType(MediaType.APPLICATION_JSON)
-        .content(json.writeValueAsBytes(Map.of(
-            "bond_code", bond, "side", side, "quantity", quantity, "dealer_codes", dealers))))
-        .andExpect(status().isOk()).andReturn().getResponse();
-    return UUID.fromString(json.readTree(response.getContentAsString()).get("id").asText());
-  }
-
-  private List<UUID> quotes(UUID rfq) {
-    return jdbc.queryForList("SELECT id FROM quotes WHERE rfq_id = ? ORDER BY price", UUID.class, rfq);
-  }
-
-  private MockHttpServletResponse execute(UUID rfq, UUID quote, String key) throws Exception {
-    return mvc.perform(post("/api/rfqs/{id}/execute", rfq).header("X-API-Key", KEY)
-        .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
-        .content("""
-            {"quote_id":"%s","reason_code":"SETTLEMENT_RELIABILITY"}
-            """.formatted(quote))).andReturn().getResponse();
-  }
 }
