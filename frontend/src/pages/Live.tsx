@@ -146,6 +146,7 @@ function RationaleModal({ quote, best, busy, onClose, onSubmit }: RationaleProps
     return () => modal.close();
   }, []);
   const changed = best.id !== confirmedBest;
+  const needsDetail = reason === 'OTHER';
   const cost = Math.abs(quote.price - best.price) * quote.quantity / 100;
   return <dialog className="modal" ref={ref} onCancel={onClose} aria-labelledby="reason-title">
     <div className="panel-header"><h2 id="reason-title">Execution rationale</h2></div>
@@ -157,12 +158,17 @@ function RationaleModal({ quote, best, busy, onClose, onSubmit }: RationaleProps
             <input name="reason" type="radio" checked={reason === code} onChange={() => setReason(code)} />{label}
           </label>)}
         </fieldset>
-        <textarea className="input" aria-label="Additional details" placeholder="Additional details" value={text} onChange={e => setText(e.target.value)} />
+        <label className="label" htmlFor="reason-details">
+          Additional details {needsDetail ? '(required)' : '(optional)'} · {text.length}/1000
+        </label>
+        <textarea id="reason-details" className="input" required={needsDetail} maxLength={1000}
+          placeholder={needsDetail ? 'Explain why you chose this quote' : 'Add context to the execution record'}
+          value={text} onChange={e => setText(e.target.value)} />
       </>}
       <div className="report-controls">
         <button className="action" onClick={onClose}>Cancel</button>
-        {!changed && <button className="action primary" disabled={busy || !reason}
-          onClick={() => onSubmit({ reason_code: reason, reason_text: text })}>Submit and execute</button>}
+        {!changed && <button className="action primary" disabled={busy || !reason || (needsDetail && !text.trim())}
+          onClick={() => onSubmit({ reason_code: reason, reason_text: text.trim() })}>Submit and execute</button>}
       </div>
     </div>
   </dialog>;

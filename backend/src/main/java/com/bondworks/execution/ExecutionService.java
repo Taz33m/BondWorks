@@ -118,12 +118,7 @@ public class ExecutionService {
       throw new ApiException(HttpStatus.CONFLICT, "BEST_QUOTE_CHANGED",
           "The best quote changed. Review the latest prices before executing.");
     }
-    boolean selectedBest = rank == 1;
-    String reasonCode = stringOrNull(request.get("reason_code"));
-    String reasonText = stringOrNull(request.get("reason_text"));
-    if (!selectedBest && (reasonCode == null || reasonCode.isBlank())) {
-      throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "BEST_EXECUTION_RATIONALE_REQUIRED", "A best-execution rationale is required when executing a non-best quote");
-    }
+    var rationale = rank == 1 ? null : ExecutionRationale.required(request);
 
     // Ranking and execution share one database timestamp. This is the moment
     // at which the locked RFQ and selected quote were both executable.
@@ -149,16 +144,16 @@ public class ExecutionService {
     jdbc.update("UPDATE quotes SET status = 'INACTIVE' WHERE rfq_id = ? AND id <> ? AND status = 'ACTIVE'", rfqId, quoteId);
 
     guard.clearSchedule(rfqId);
-    if (!selectedBest) {
+    if (rationale != null) {
       jdbc.update("""
           INSERT INTO execution_rationales (trade_id, selected_quote_id, best_quote_id, reason_code, reason_text, created_by)
           VALUES (?, ?, ?, ?, ?, ?)
-          """, tradeId, quoteId, bestQuote.get("id"), reasonCode, reasonText, user.id());
+          """, tradeId, quoteId, bestQuote.get("id"), rationale.code(), rationale.text(), user.id());
       auditService.record("BEST_EXECUTION_RATIONALE_SUBMITTED", "TRADE", tradeId, user.id(), Map.of(
           "selected_quote_id", quoteId,
           "best_quote_id", bestQuote.get("id"),
-          "reason_code", reasonCode,
-          "reason_text", reasonText == null ? "" : reasonText));
+          "reason_code", rationale.code(),
+          "reason_text", rationale.text() == null ? "" : rationale.text()));
     }
 
     auditService.record("QUOTE_EXECUTED", "QUOTE", quoteId, user.id(), Map.of(

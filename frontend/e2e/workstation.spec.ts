@@ -35,6 +35,11 @@ test('compare live quotes, explain a non-best fill, export evidence and trace it
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('$1,061.85');
   await expect(dialog.getByRole('button', { name: 'Submit and execute' })).toBeDisabled();
+  await dialog.getByLabel('Other', { exact: true }).check();
+  await dialog.getByLabel('Additional details').fill('   ');
+  await expect(dialog.getByRole('button', { name: 'Submit and execute' })).toBeDisabled();
+  await dialog.getByLabel('Additional details').fill('Custom justification');
+  await expect(dialog.getByRole('button', { name: 'Submit and execute' })).toBeEnabled();
   await dialog.getByLabel('Faster response').check();
   await dialog.getByLabel('Additional details').fill('JPM returned the first firm offer in this simulation.');
   await dialog.getByRole('button', { name: 'Submit and execute' }).click();

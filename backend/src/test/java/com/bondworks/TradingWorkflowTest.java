@@ -364,6 +364,36 @@ class TradingWorkflowTest {
   }
 
   @Test
+  void nonBestFillRequiresAnAuditableReasonAndAllowsCorrection() throws Exception {
+    UUID rfq = openRfq("UST-10Y-2036", "BUY", List.of("CITI", "JPM"));
+    await().atMost(10, SECONDS).until(() -> quotes(rfq).size() == 2);
+    var quote = quotes(rfq).getLast();
+    for (var invalid : List.of(
+        Map.entry(Map.of("reason_code", List.of("OTHER")), "INVALID_REASON_CODE"),
+        Map.entry(Map.of("reason_code", "INVALID"), "INVALID_REASON_CODE"),
+        Map.entry(Map.of("reason_code", "OTHER", "reason_text", "  "), "REASON_TEXT_REQUIRED"),
+        Map.entry(Map.of("reason_code", "OTHER", "reason_text", 42), "INVALID_REASON_TEXT"),
+        Map.entry(Map.of("reason_code", "OTHER", "reason_text", "x".repeat(1001)), "INVALID_REASON_TEXT"))) {
+      var body = new java.util.HashMap<String, Object>(invalid.getKey());
+      body.put("quote_id", quote);
+      mvc.perform(post("/api/rfqs/{id}/execute", rfq).header("X-API-Key", KEY)
+          .header("Idempotency-Key", "correct").contentType(MediaType.APPLICATION_JSON)
+          .content(json.writeValueAsBytes(body))).andExpect(status().isUnprocessableEntity())
+          .andExpect(jsonPath("$.code").value(invalid.getValue()));
+    }
+    assertThat(eventTypes(rfq)).doesNotContain("TRADE_CREATED", "BEST_EXECUTION_RATIONALE_SUBMITTED");
+    var response = mvc.perform(post("/api/rfqs/{id}/execute", rfq).header("X-API-Key", KEY)
+        .header("Idempotency-Key", "correct").contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsBytes(Map.of("quote_id", quote, "reason_code", "OTHER",
+            "reason_text", "  Counterparty allocation limit  "))))
+        .andExpect(status().isOk()).andReturn().getResponse();
+    String trade = json.readTree(response.getContentAsString()).get("trade_id").asText();
+    var evidence = read("/api/trades/" + trade + "/evidence");
+    assertThat(evidence.get("reason_code").asText()).isEqualTo("OTHER");
+    assertThat(evidence.get("reason_text").asText()).isEqualTo("Counterparty allocation limit");
+  }
+
+  @Test
   void invalidInstructionsReturnFieldSpecificErrors() throws Exception {
     mvc.perform(post("/api/rfqs").header("X-API-Key", KEY).contentType(MediaType.APPLICATION_JSON).content("{"))
         .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));

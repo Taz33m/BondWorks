@@ -50,7 +50,7 @@ Pass the chosen quote ID in the request body.
 { "quote_id": "quote-uuid" }
 ```
 
-For a non-best price, include a `reason_code`. The text explanation is optional.
+If the selected quote ranks below first, include one of `FASTER_RESPONSE`, `RELATIONSHIP_COVERAGE`, `SETTLEMENT_RELIABILITY`, `SIZE_CAPACITY`, `NEGOTIATED_IMPROVEMENT` or `OTHER` as `reason_code`. For `OTHER`, supply a nonblank `reason_text`. The other choices accept optional details. Text is trimmed and limited to 1,000 characters. Invalid rationales return HTTP 422 and leave the key available for the corrected request.
 
 ```json
 {
