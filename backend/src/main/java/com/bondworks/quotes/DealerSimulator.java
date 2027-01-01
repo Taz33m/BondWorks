@@ -65,13 +65,20 @@ public class DealerSimulator {
 
   public void planResponses(UUID rfqId) {
     var dealers = jdbc.queryForList(DEALERS + " WHERE rd.rfq_id = ? ORDER BY d.code", rfqId);
-    for (var dealer : dealers) {
-      if (!shouldRespond(dealer)) continue;
-      long latency = demoLatency(dealer);
-      jdbc.update("""
-          UPDATE rfq_dealers SET response_due_at = statement_timestamp() + (? * interval '1 millisecond')
-          WHERE rfq_id = ? AND dealer_id = ?
-          """, latency, rfqId, dealer.get("dealer_id"));
+    var responders = dealers.stream().filter(this::shouldRespond).toList();
+    if (responders.isEmpty()) return;
+    UUID[] ids = responders.stream().map(d -> (UUID) d.get("dealer_id")).toArray(UUID[]::new);
+    Long[] delays = responders.stream().map(this::demoLatency).toArray(Long[]::new);
+    // All due times share a database clock sample, regardless of invitation order.
+    jdbc.update("""
+        UPDATE rfq_dealers rd
+        SET response_due_at = statement_timestamp() + (plan.delay_ms * interval '1 millisecond')
+        FROM unnest(?::uuid[], ?::bigint[]) AS plan(dealer_id, delay_ms)
+        WHERE rd.rfq_id = ? AND rd.dealer_id = plan.dealer_id
+        """, ids, delays, rfqId);
+    for (int i = 0; i < responders.size(); i++) {
+      var dealer = responders.get(i);
+      long latency = delays[i];
       AfterCommit.run(() -> quoteScheduler.schedule(() -> createQuote(rfqId, dealer), latency, TimeUnit.MILLISECONDS));
     }
   }

@@ -15,6 +15,7 @@ import java.math.BigDecimal;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -86,9 +87,10 @@ public class RfqService {
         RETURNING id
         """, UUID.class, user.id(), bondId, side, quantity, tif, Date.valueOf(settlementDate), tif);
 
-    for (UUID dealerId : dealerIds) {
-      jdbc.update("INSERT INTO rfq_dealers (rfq_id, dealer_id, status) VALUES (?, ?, 'SENT')", rfqId, dealerId);
-    }
+    jdbc.update("""
+        INSERT INTO rfq_dealers (rfq_id, dealer_id, status)
+        SELECT ?, id, 'SENT' FROM unnest(?::uuid[]) AS invited(id)
+        """, rfqId, dealerIds.toArray(UUID[]::new));
 
     auditService.record("RFQ_CREATED", "RFQ", rfqId, user.id(), Map.of(
         "bond_id", bondId, "side", side, "quantity", quantity, "time_in_force_seconds", tif));
@@ -235,15 +237,31 @@ public class RfqService {
     if (!(raw instanceof List<?> values)) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DEALERS", "Dealers must be an array of IDs or codes");
     }
-    var ids = new LinkedHashSet<UUID>();
+    if (values.isEmpty()) return List.of();
+    var requested = new LinkedHashSet<String>();
     for (Object item : values) {
-      String value = String.valueOf(item).trim();
-      var matches = jdbc.queryForList("SELECT id FROM dealers WHERE code = ? OR id::text = ?",
-          UUID.class, value.toUpperCase(Locale.ROOT), value.toLowerCase(Locale.ROOT));
-      if (matches.isEmpty()) {
-        throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_DEALER", "Unknown dealer: " + value);
+      if (!(item instanceof String value) || value.isBlank()) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DEALERS", "Each dealer must be an ID or code");
       }
-      ids.add(matches.getFirst());
+      requested.add(value.trim().toUpperCase(Locale.ROOT));
+    }
+    var directory = new HashMap<String, UUID>();
+    var keys = requested.toArray(String[]::new);
+    jdbc.query("""
+        SELECT id, code FROM dealers
+        WHERE code = ANY (?::text[]) OR upper(id::text) = ANY (?::text[])
+        """, rs -> {
+      var id = rs.getObject("id", UUID.class);
+      directory.put(rs.getString("code"), id);
+      directory.put(id.toString().toUpperCase(Locale.ROOT), id);
+    }, keys, keys);
+    var ids = new LinkedHashSet<UUID>();
+    for (String key : requested) {
+      var dealer = directory.get(key);
+      if (dealer == null) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, "UNKNOWN_DEALER", "Unknown dealer: " + key);
+      }
+      ids.add(dealer);
     }
     return List.copyOf(ids);
   }
