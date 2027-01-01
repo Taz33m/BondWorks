@@ -172,6 +172,7 @@ public class RfqService {
         SELECT q.id, q.rfq_id, q.side, q.price, q.yield_value, q.spread_bps, q.quantity,
                CASE WHEN q.status = 'ACTIVE' AND LEAST(r.expires_at, q.expires_at) <= COALESCE(?::timestamptz, statement_timestamp()) THEN 'EXPIRED'
                     ELSE q.status END AS status, q.received_at, q.expires_at, q.latency_ms, q.response_latency_ms, q.quote_reason,
+               ROUND(EXTRACT(EPOCH FROM (q.received_at - r.created_at)) * 1000)::bigint AS observed_latency_ms,
                d.id AS dealer_id, d.code AS dealer, d.name AS dealer_name
         FROM quotes q
         JOIN rfqs r ON r.id = q.rfq_id

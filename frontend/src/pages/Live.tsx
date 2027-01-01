@@ -107,7 +107,7 @@ export function LiveRfq() {
       <div className="panel-header"><h2>Dealer quotes</h2><span className="label">{responseRate}</span></div>
       <div className="scroll-table"><table className="table board">
         <thead><tr><th>Dealer</th><th>Status</th>
-          {['Price','Yield','Spread','Latency','Expires','Action'].map(h => <th key={h} className="right">{h}</th>)}
+          {['Price','Yield','Spread','Response','Expires','Action'].map(h => <th key={h} className="right">{h}</th>)}
         </tr></thead>
         <tbody>{sorted.map(row => {
           const leading = row.id != null && row.id === best?.id;
@@ -118,7 +118,9 @@ export function LiveRfq() {
             <td className="right mono">{row.price != null ? Number(row.price).toFixed(6) : '—'}</td>
             <td className="right mono">{pct(row.yield_value)}</td>
             <td className="right mono">{bps(row.spread_bps)}</td>
-            <td className="right mono">{ms(row.latency_ms)}</td>
+            <td className="right mono" title={row.id ? 'Model delay ' + ms(row.latency_ms) : undefined}>
+              {ms(row.observed_latency_ms)}
+            </td>
             <td className="right mono">{canTrade ? countdown(row.expires_at, now) : '—'}</td>
             <td className="right">{canTrade ? <button className={'action ' + (leading ? 'green' : '')}
               disabled={disabled} aria-label={'Execute ' + row.dealer}
@@ -128,7 +130,7 @@ export function LiveRfq() {
       </table></div>
       <footer className="footer-tape">
         <span>{ticket.side === 'SELL' ? 'Higher bids first' : 'Lower offers first'} · First response breaks ties</span>
-        <span>Avg. latency {ms(avg(active.map(q => Number(q.latency_ms))))}</span>
+        <span>Avg. response {ms(avg(active.map(q => Number(q.observed_latency_ms))))}</span>
         <span>{!open ? displayStatus : connected ? '● Live updates' : 'Polling'}</span>
       </footer>
     </section>

@@ -19,6 +19,8 @@ class Quote(BaseModel):
     quantity: Decimal
     status: str
     latency_ms: int | None = None
+    observed_latency_ms: int | None = None
+    received_at: AwareDatetime | None = None
     expires_at: AwareDatetime | None = None
 
     _clock: tuple[datetime, float] | None = PrivateAttr(default=None)

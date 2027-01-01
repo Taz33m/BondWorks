@@ -57,6 +57,11 @@ test('compare live quotes, explain a non-best fill, export evidence and trace it
   await expect(page.getByText(/Latest print at/)).toContainText(record.analytics.tape_print_count + ' print');
   expect(record.quotes[2].quote_id).toBe(record.selected_quote_id);
   expect(record.quotes[0].dealer).toBe('CITI');
+  await expect(page.getByRole('columnheader', { name: 'Response', exact: true })).toBeVisible();
+  for (const quote of record.quotes) {
+    const elapsed = Date.parse(quote.received_at) - Date.parse(record.requested_at);
+    expect(Math.abs(quote.observed_latency_ms - elapsed)).toBeLessThanOrEqual(1);
+  }
 
   await page.getByRole('link', { name: 'Event replay' }).click();
   await expect(page.getByText('Transaction-cost analytics generated')).toBeVisible();

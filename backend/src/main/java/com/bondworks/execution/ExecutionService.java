@@ -215,7 +215,8 @@ public class ExecutionService {
 
   private List<Map<String, Object>> rankedExecutableQuotes(UUID rfqId, String side) {
     return jdbc.queryForList("""
-        SELECT q.*, d.code AS dealer, statement_timestamp() AS decision_time
+        SELECT q.*, d.code AS dealer, statement_timestamp() AS decision_time,
+               ROUND(EXTRACT(EPOCH FROM (q.received_at - r.created_at)) * 1000)::bigint AS observed_latency_ms
         FROM quotes q
         JOIN dealers d ON d.id = q.dealer_id
         JOIN rfqs r ON r.id = q.rfq_id

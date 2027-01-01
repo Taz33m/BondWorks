@@ -35,6 +35,28 @@ class LiveBoardTest extends PostgresWorkflow {
   }
 
   @Test
+  void observedResponseIsMeasuredAtReceiptAndFrozenWithMicrosecondTimestamps() throws Exception {
+    var rfq = openRfq("UST-10Y-2036", "BUY", List.of("JPM"));
+    await().atMost(10, SECONDS).until(() -> quotes(rfq).size() == 1);
+    var quote = quotes(rfq).getFirst();
+    // Simulate a delayed recovery with a half-millisecond rounding boundary.
+    jdbc.update("""
+        UPDATE rfqs r SET created_at = q.received_at - interval '2.3405 seconds'
+        FROM quotes q WHERE q.id = ? AND r.id = q.rfq_id
+        """, quote);
+    var row = read("/api/rfqs/" + rfq + "/board").at("/quotes/0");
+    assertThat(row.get("latency_ms").asInt()).isEqualTo(286);
+    assertThat(row.get("observed_latency_ms").asInt()).isEqualTo(2341);
+    var response = execute(rfq, quote, "time");
+    var trade = json.readTree(response.getContentAsString()).get("trade_id").asText();
+    var report = read("/api/trades/" + trade + "/evidence");
+    assertThat(report.at("/quotes/0/observed_latency_ms").asInt()).isEqualTo(2341);
+    Instant requested = Instant.parse(report.get("requested_at").asText());
+    Instant received = Instant.parse(report.at("/quotes/0/received_at").asText());
+    assertThat(java.time.Duration.between(requested, received).toNanos()).isEqualTo(2_340_500_000L);
+  }
+
+  @Test
   void deadlineClosesEveryQuoteEvenBeforeTheExpiryWorker() throws Exception {
     var rfq = openRfq("UST-10Y-2036", "SELL", List.of("JPM"));
     await().atMost(10, SECONDS).until(() -> quotes(rfq).size() == 1);

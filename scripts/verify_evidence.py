@@ -50,11 +50,16 @@ def _verify(record: dict) -> None:
     mid = amount(record["mid_price"])
     require(min(prices) > 0 and quantity > 0 and mid > 0, "non-positive price or face value")
     at = instant(record["executed_at"])
-    require(instant(record["requested_at"]) <= at < instant(record["expires_at"]), "outside RFQ lifetime")
+    requested = instant(record["requested_at"])
+    require(requested <= at < instant(record["expires_at"]), "outside RFQ lifetime")
     priority = []
     for price, quote in zip(prices, quotes):
         arrived = instant(quote["received_at"])
-        require(arrived <= at < instant(quote["expires_at"]), "quote outside its lifetime")
+        require(requested <= arrived <= at < instant(quote["expires_at"]), "quote outside its lifetime")
+        if "observed_latency_ms" in quote:
+            elapsed = arrived - requested
+            micros = (elapsed.days * 86400 + elapsed.seconds) * 1_000_000 + elapsed.microseconds
+            require((micros + 500) // 1000 == quote["observed_latency_ms"], "wrong observed latency")
         priority.append((direction * price, arrived, quote["dealer"], quote["quote_id"]))
     require(priority == sorted(priority), "unexpected price order")
 

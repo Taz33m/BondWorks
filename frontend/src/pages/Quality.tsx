@@ -18,12 +18,12 @@ export function DealerPerformance() {
       <section className="metric-grid">
         <Metric label="Total RFQs Sent" value={perf.data?.summary?.total_rfqs_sent ?? 0} color="blue" />
         <Metric label="Aggregate Win Rate" value={`${perf.data?.summary?.aggregate_win_rate ?? 0}%`} color="blue" />
-        <Metric label="Avg Quote Latency" value={ms(perf.data?.summary?.avg_execution_latency_ms)} color="orange" />
+        <Metric label="Avg model delay" value={ms(perf.data?.summary?.avg_execution_latency_ms)} color="orange" />
         <Metric label="Primary Counterparty" value={perf.data?.summary?.primary_counterparty ?? '--'} color="blue" />
       </section>
       <section className="panel-low" style={{ flex: 1, overflow: 'auto' }}>
         <table className="table">
-          <thead><tr><th>#</th><th>Dealer</th><th className="right">RFQs</th><th className="right">Quotes</th><th className="right">Win Rate</th><th className="right">Avg Spread</th><th className="right">Latency</th></tr></thead>
+          <thead><tr><th>#</th><th>Dealer</th><th className="right">RFQs</th><th className="right">Quotes</th><th className="right">Win Rate</th><th className="right">Avg Spread</th><th className="right">Model delay</th></tr></thead>
           <tbody>
             {rows.map((d: AnyRecord, i: number) => (
               <tr key={d.dealer}>
@@ -41,7 +41,7 @@ export function DealerPerformance() {
       </section>
       <div className="grid-12" style={{ minHeight: 220 }}>
         <section className="panel" style={{ gridColumn: 'span 8', padding: 18 }}>
-          <div className="label">Win rate (%) and quote latency (ms)</div>
+          <div className="label">Win rate (%) and model delay (ms)</div>
           <ResponsiveContainer width="100%" height={160}>
             <BarChart data={responding}>
               <XAxis dataKey="dealer" stroke="#9aa9bc" />
@@ -49,7 +49,7 @@ export function DealerPerformance() {
               <YAxis yAxisId="latency" orientation="right" width={84} unit="ms" stroke="#eeb672" />
               <Tooltip contentStyle={{ background: '#11161d', border: '1px solid #2a323c' }} />
               <Bar isAnimationActive={false} yAxisId="rate" dataKey="win_rate" name="Win rate" unit="%" fill="#7eb5fb" />
-              <Bar isAnimationActive={false} yAxisId="latency" dataKey="avg_latency_ms" name="Quote latency" unit="ms" fill="#eeb672" />
+              <Bar isAnimationActive={false} yAxisId="latency" dataKey="avg_latency_ms" name="Model delay" unit="ms" fill="#eeb672" />
             </BarChart>
           </ResponsiveContainer>
         </section>
@@ -136,7 +136,7 @@ export function ExecutionQualityDashboard() {
           </ResponsiveContainer>
         </section>
         <section className="panel" style={{ gridColumn: 'span 4', padding: 18 }}>
-          <div className="label">Dealer Latency Distribution</div>
+          <div className="label">Simulated dealer delays</div>
           <ResponsiveContainer width="100%" height={210}>
             <BarChart data={latency}>
               <XAxis dataKey="dealer" stroke="#9aa9bc" />

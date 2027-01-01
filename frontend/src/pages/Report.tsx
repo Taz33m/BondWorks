@@ -13,19 +13,22 @@ type Offer = {
   spread_bps: number;
   cost_vs_best_usd: number;
   latency_ms: number;
+  observed_latency_ms?: number;
 };
 
 function Competition({ quotes, selected }: { quotes: Offer[]; selected: string }) {
+  const timed = quotes.every(q => q.observed_latency_ms != null);
   const maximum = Math.max(1, ...quotes.map(q => q.cost_vs_best_usd));
   return <div className="scroll-table"><table className="table competition">
     <thead><tr><th>Rank</th><th>Dealer</th><th className="right">Price</th><th className="right">Spread</th>
-      <th className="right">Latency</th><th className="right">Cost vs best</th></tr></thead>
+      <th className="right">Model delay</th>{timed && <th className="right">Response</th>}<th className="right">Cost vs best</th></tr></thead>
     <tbody>{quotes.map(q => <tr key={q.quote_id} className={q.quote_id === selected ? 'best' : ''}>
       <td className="mono">#{q.rank}</td>
       <td><b>{q.dealer}</b> {q.quote_id === selected && <span className="badge green">Filled</span>}</td>
       <td className="right mono">{q.price.toFixed(6)}</td>
       <td className="right mono">{bps(q.spread_bps)}</td>
       <td className="right mono">{ms(q.latency_ms)}</td>
+      {timed && <td className="right mono">{ms(q.observed_latency_ms)}</td>}
       <td className="right mono"><div className="cost"><i style={{ width: (100 * q.cost_vs_best_usd / maximum) + '%' }} />{money(q.cost_vs_best_usd)}</div></td>
     </tr>)}</tbody>
   </table></div>;

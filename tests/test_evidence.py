@@ -86,3 +86,12 @@ def test_cli_reports_every_file_and_fails_if_any_are_invalid(tmp_path):
     assert result.returncode == 1
     assert "PASS" in result.stdout and "example" in result.stdout
     assert "FAIL" in result.stderr and "Traceback" not in result.stderr
+
+
+def test_observed_latency_is_independent_of_simulated_delay():
+    record = snapshot()
+    record["quotes"][0].update(latency_ms=286, received_at="2027-01-01T12:00:00.000500Z", observed_latency_ms=5001)
+    verify_snapshot(record)
+    record["quotes"][0]["observed_latency_ms"] = 286
+    with pytest.raises(RuntimeError, match="observed latency"):
+        verify_snapshot(record)

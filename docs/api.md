@@ -90,7 +90,7 @@ To require the best quote you reviewed, pass its UUID as `expected_best_quote_id
 
 `GET /api/trades/{id}` includes the stored `evidence` object or `null` for historical trades without a snapshot. `GET /api/trades/{id}/evidence` downloads that object as JSON. The download returns HTTP 404 with `SNAPSHOT_UNAVAILABLE` when an older trade has no capture.
 
-Schema version 1 includes the trade and RFQ IDs, side, quantity, price, selected quote ID, execution time, simulated mid, invitation count, any rationale, and analytics. The `quotes` array contains only executable prices in rank order. Each row includes the quote ID, dealer, spread, model latency, receipt and expiry timestamps, and cost above the best price. All prices are per $100 of face value. The opportunity cost is the absolute price difference multiplied by quantity and divided by 100, rounded to cents.
+Schema version 1 includes the trade and RFQ IDs, side, quantity, price, selected quote ID, execution time, simulated mid, invitation count, any rationale, and analytics. The `quotes` array contains only executable prices in rank order. Each row includes the quote ID, dealer, spread, model latency, observed response time on newer reports, receipt and expiry timestamps, and cost above the best price. All prices are per $100 of face value. The opportunity cost is the absolute price difference multiplied by quantity and divided by 100, rounded to cents.
 
 ## Market Context
 

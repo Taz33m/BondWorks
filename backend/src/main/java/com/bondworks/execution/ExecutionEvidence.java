@@ -46,11 +46,15 @@ public class ExecutionEvidence {
       quotes.add(Map.of(
           "rank", quotes.size() + 1, "quote_id", q.get("id"), "dealer", q.get("dealer"),
           "price", q.get("price"), "spread_bps", q.get("spread_bps"), "latency_ms", q.get("latency_ms"),
+          "observed_latency_ms", q.get("observed_latency_ms"),
           "received_at", ((Timestamp) q.get("received_at")).toInstant(),
           "expires_at", ((Timestamp) q.get("expires_at")).toInstant(),
           "cost_vs_best_usd", Numbers.scale(cost, 2)));
     }
-    document.put("executed_at", ((Timestamp) document.get("executed_at")).toInstant());
+    // Serialize the full PostgreSQL precision for offline verification of close races.
+    for (String field : List.of("requested_at", "executed_at", "expires_at")) {
+      document.put(field, ((Timestamp) document.get(field)).toInstant());
+    }
     document.put("quotes", quotes);
     document.put("analytics", analytics);
     try {
