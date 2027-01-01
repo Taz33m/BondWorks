@@ -2,6 +2,7 @@ package com.bondworks.execution;
 
 import com.bondworks.analytics.AnalyticsService;
 import com.bondworks.common.ApiException;
+import com.bondworks.common.HistoryPage;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -11,6 +12,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -28,7 +30,14 @@ public class TradeController {
 
   @GetMapping
   List<Map<String, Object>> list() {
-    return jdbc.queryForList("""
+    return page("", null, 50).items();
+  }
+
+  @GetMapping("/page")
+  HistoryPage page(@RequestParam(defaultValue = "") String search,
+                   @RequestParam(required = false) UUID before,
+                   @RequestParam(defaultValue = "50") int limit) {
+    var rows = jdbc.queryForList("""
         SELECT t.id, t.rfq_id, t.side, t.quantity, t.execution_price, t.execution_yield, t.executed_at,
                b.code AS bond_code, b.ticker, d.code AS dealer,
                a.slippage_bps, a.selected_quote_rank
@@ -36,9 +45,13 @@ public class TradeController {
         JOIN bonds b ON b.id = t.bond_id
         JOIN dealers d ON d.id = t.dealer_id
         LEFT JOIN execution_analytics a ON a.trade_id = t.id
-        ORDER BY t.executed_at DESC
-        LIMIT 50
-        """);
+        WHERE (?::uuid IS NULL OR (t.executed_at, t.id) < (SELECT executed_at, id FROM trades WHERE id = ?))
+          AND (? = '' OR strpos(lower(concat_ws(' ', t.id, t.rfq_id, b.code, b.ticker, b.issuer, t.side,
+              d.code, d.name)), lower(?)) > 0)
+        ORDER BY t.executed_at DESC, t.id DESC
+        LIMIT ?
+        """, before, before, search.strip(), search.strip(), HistoryPage.fetchSize(limit));
+    return HistoryPage.of(rows, limit);
   }
 
   @GetMapping("/{id}")

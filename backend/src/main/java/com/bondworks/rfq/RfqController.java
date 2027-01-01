@@ -1,5 +1,6 @@
 package com.bondworks.rfq;
 
+import com.bondworks.common.HistoryPage;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -8,6 +9,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -26,7 +28,14 @@ public class RfqController {
 
   @GetMapping
   List<Map<String, Object>> recent() {
-    return rfqService.recent();
+    return rfqService.history("", null, 20).items();
+  }
+
+  @GetMapping("/page")
+  HistoryPage page(@RequestParam(defaultValue = "") String search,
+                   @RequestParam(required = false) UUID before,
+                   @RequestParam(defaultValue = "20") int limit) {
+    return rfqService.history(search, before, limit);
   }
 
   @GetMapping("/{id}")

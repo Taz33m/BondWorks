@@ -7,6 +7,7 @@ import com.bondworks.bonds.BondService;
 import com.bondworks.cache.QuoteBoardCacheService;
 import com.bondworks.common.AfterCommit;
 import com.bondworks.common.ApiException;
+import com.bondworks.common.HistoryPage;
 import com.bondworks.events.OutboxService;
 import com.bondworks.quotes.DealerSimulator;
 import com.bondworks.quotes.QuoteExpiry;
@@ -132,8 +133,8 @@ public class RfqService {
     return rfq;
   }
 
-  public List<Map<String, Object>> recent() {
-    return jdbc.queryForList("""
+  public HistoryPage history(String search, UUID before, int limit) {
+    var rows = jdbc.queryForList("""
         SELECT r.id, r.side, r.quantity,
                CASE WHEN r.status IN ('OPEN','QUOTING') AND r.expires_at <= statement_timestamp()
                     THEN 'EXPIRED' ELSE r.status END AS status,
@@ -150,9 +151,12 @@ public class RfqService {
                 LIMIT 1) AS best_price
         FROM rfqs r
         JOIN bonds b ON b.id = r.bond_id
-        ORDER BY r.created_at DESC
-        LIMIT 20
-        """);
+        WHERE (?::uuid IS NULL OR (r.created_at, r.id) < (SELECT created_at, id FROM rfqs WHERE id = ?))
+          AND (? = '' OR strpos(lower(concat_ws(' ', r.id, b.code, b.ticker, b.issuer, r.side)), lower(?)) > 0)
+        ORDER BY r.created_at DESC, r.id DESC
+        LIMIT ?
+        """, before, before, search.strip(), search.strip(), HistoryPage.fetchSize(limit));
+    return HistoryPage.of(rows, limit);
   }
 
   public List<Map<String, Object>> dealers(UUID rfqId) {

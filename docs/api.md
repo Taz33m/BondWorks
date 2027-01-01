@@ -54,6 +54,17 @@ You can also supply `bond_id` and `dealer_ids` using UUIDs. A request needs a po
 
 `GET /api/rfqs` lists the latest 20 requests. `GET /api/rfqs/{id}` returns the RFQ and invited dealers. `GET /api/rfqs/{id}/quotes` returns responses ordered by receipt time, dealer code, and quote ID. Execution uses that same order to break price ties.
 
+### Search and page through history
+
+`GET /api/rfqs/page` and `GET /api/trades/page` return an `items` array and a `next_before` cursor. Pass the returned UUID as `before` to continue. A null cursor marks the end. Keep the search term unchanged between pages. Limits range from 1 to 100, with defaults of 20 requests and 50 trades.
+
+```http
+GET /api/trades/page?search=UST-10Y&limit=10
+GET /api/rfqs/page?search=SELL&limit=25
+```
+
+Search matches a literal substring without regard to case. It covers RFQ ID, bond code, ticker, issuer and side. Trades also support trade ID, dealer code and dealer name. Results sort newest first by creation or execution time, then UUID descending. Newer arrivals appear when you reload the first page. Request status and prices reflect the time of each read.
+
 ### Live board
 
 `GET /api/rfqs/{id}/board` returns the RFQ fields, invited `dealers`, ordered `quotes` and the database timestamp `as_of`. The server reads all three datasets from one repeatable-read snapshot and evaluates deadlines at the same instant. A missing RFQ returns HTTP 404. Use this endpoint after a notification or reconnect. Each execution still checks the current state under the RFQ lock.
