@@ -28,6 +28,8 @@ with Client() as desk:
 
 `GET /api/bonds/{id}/tape` returns a pre-trade preview for one bond. It includes `as_of`, the complete `tape_prints` sample, window, count, total quantity, VWAP and latest print. The same calculation runs again at execution. Older prices can leave the 30-minute window between these two requests. An empty tape has a null VWAP. An unknown bond returns HTTP 404. The separate `GET /api/bonds/{id}/market-prints` endpoint returns the latest 50 eligible observations independent of the benchmark window.
 
+In Python, `desk.market_prints(bond.id)` returns recent observations. Use `sample = desk.tape_preview(bond.id)` for the benchmark and `sample.cost_bps("BUY", quote.price)` to compare a price against that sample using decimal arithmetic. Positive values indicate a higher cost on either side. Missing benchmarks return `None`. The age of the latest print at sampling is `sample.age`.
+
 ## RFQ
 
 `GET /api/rfqs/recommendations?bond_id={uuid}&side=BUY&quantity=5000000` returns the ranked dealer list. The scores use sector history when available, then all-sector history or the dealer profile.

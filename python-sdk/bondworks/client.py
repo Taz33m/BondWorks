@@ -11,7 +11,7 @@ import httpx
 
 from .exceptions import BondWorksApiError
 from .models import (
-    AuditEvent, Bond, Dealer, ExecutionReport, LiveBoard, Quote, QuoteList, Recommendation, Replay, Rfq, Trade,
+    AuditEvent, Bond, Dealer, ExecutionReport, LiveBoard, MarketPrint, Quote, QuoteList, Recommendation, Replay, Rfq, TapePreview, Trade,
 )
 
 
@@ -35,6 +35,13 @@ class Client:
 
     def list_bonds(self) -> list[Bond]:
         return [Bond.model_validate(row) for row in self._request("GET", "/api/bonds")]
+
+    def market_prints(self, bond_id: str) -> list[MarketPrint]:
+        rows = self._request("GET", f"/api/bonds/{bond_id}/market-prints")
+        return [MarketPrint.model_validate(row) for row in rows]
+
+    def tape_preview(self, bond_id: str) -> TapePreview:
+        return TapePreview.model_validate(self._request("GET", f"/api/bonds/{bond_id}/tape"))
 
     def list_dealers(self) -> list[Dealer]:
         return [Dealer.model_validate(row) for row in self._request("GET", "/api/dealers")]

@@ -25,7 +25,7 @@ public class MarketDataService {
 
   public List<Map<String, Object>> prints(UUID bondId) {
     return jdbc.queryForList("""
-        SELECT id, bond_id, price, quantity, side, printed_at, source
+        SELECT id, bond_id, price, quantity, side, printed_at, created_at, source
         FROM market_prints
         WHERE bond_id = ? AND printed_at <= statement_timestamp() AND created_at <= statement_timestamp()
           AND price > 0 AND quantity > 0

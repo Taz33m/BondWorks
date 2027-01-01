@@ -36,7 +36,12 @@ def main() -> None:
         dealers = client.list_dealers()
         require(len(bonds) == 25 and len(dealers) == 7, "Expected the 25-bond, 7-dealer seed")
         requests = []
+        previews = {}
         for bond in bonds:
+            preview = client.tape_preview(bond.id)
+            require(preview.tape_print_count == len(preview.tape_prints) > 0, bond.code)
+            require(client.market_prints(bond.id)[0].id == preview.tape_prints[0].id, bond.code)
+            previews[bond.code] = preview
             for side in ("BUY", "SELL"):
                 panel = client.recommendations(bond.id, side=side, quantity=5_000_000)
                 require({d.id for d in panel} == {d.id for d in dealers}, bond.code)
@@ -63,6 +68,11 @@ def main() -> None:
             require(record["schema_version"] == 2, "expected a tape-backed report")
             verify_snapshot(record)
             metrics = record["analytics"]
+            preview = previews[rfq.bond_code]
+            # An old print can age out while the RFQ is open.
+            if [row.id for row in preview.tape_prints] == [row["id"] for row in record["tape_prints"]]:
+                require(preview.cost_bps(rfq.side, best.price) == metrics["execution_vs_tape_bps"],
+                        f"{rfq.bond_code}: preview and execution disagree")
             require(metrics["tape_print_count"] > 0 and metrics["tape_vwap"] > 0,
                     f"{rfq.bond_code}: missing seeded benchmark")
             require(record["selected_quote_id"] == best.id and trade.selected_quote_rank == 1, rfq.id)
