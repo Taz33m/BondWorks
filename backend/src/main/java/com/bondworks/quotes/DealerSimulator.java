@@ -109,9 +109,11 @@ public class DealerSimulator {
         FOR UPDATE OF r
         """, rfqId);
     if (rfqs.isEmpty()) return null;
+    // Claim the invitation before the final deadline check. A blocked or rescheduled
+    // timer must never make a dealer appear to have quoted without a stored price.
     if (jdbc.update("""
-        UPDATE rfq_dealers SET response_due_at = NULL, status = 'QUOTED'
-        WHERE rfq_id = ? AND dealer_id = ? AND response_due_at IS NOT NULL
+        UPDATE rfq_dealers SET response_due_at = NULL
+        WHERE rfq_id = ? AND dealer_id = ? AND response_due_at <= statement_timestamp()
         """, rfqId, dealer.get("dealer_id")) != 1) return null;
     Map<String, Object> rfq = rfqs.getFirst();
     String rfqSide = String.valueOf(rfq.get("side"));
@@ -139,6 +141,7 @@ public class DealerSimulator {
         Numbers.scale(price, 6), Numbers.scale(yield, 6), Numbers.scale(spreadBps, 6),
         ttl, latency, latency, reason, rfqId);
     if (inserted.isEmpty()) return null;
+    jdbc.update("UPDATE rfq_dealers SET status = 'QUOTED' WHERE rfq_id = ? AND dealer_id = ?", rfqId, dealerId);
     var quote = inserted.getFirst();
     UUID quoteId = (UUID) quote.get("id");
 
