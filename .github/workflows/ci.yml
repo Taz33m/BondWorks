@@ -13,7 +13,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - run: mvn -q test
+      - run: docker compose config --quiet
+      - run: mvn -B -ntp verify
         working-directory: backend
 
   frontend:
@@ -38,4 +39,5 @@ jobs:
         with:
           python-version: '3.10'
       - run: pip install -e ./python-sdk pytest
-      - run: pytest
+      - run: python scripts/validate_data.py
+      - run: python -m pytest tests

@@ -5,11 +5,36 @@ import csv
 import json
 import os
 import urllib.request
+from datetime import date
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "raw" / "nyfed"
 CURATED = ROOT / "data" / "curated" / "reference_rates.csv"
+
+
+def first_field(row, *names):
+    return next((row[name] for name in names if row.get(name) not in (None, "")), None)
+
+
+def parse_rate(row):
+    day = first_field(row, "effectiveDate", "rate_date", "date")
+    kind = first_field(row, "type", "rate_type", "rateType")
+    if not isinstance(day, str) or not isinstance(kind, str) or not kind.strip():
+        raise ValueError("Missing rate date or type")
+    date.fromisoformat(day)
+    try:
+        value = Decimal(str(first_field(row, "percentRate", "value", "rate")))
+        raw_volume = first_field(row, "volumeInBillions", "volume")
+        volume = Decimal(str(raw_volume)) if raw_volume is not None else None
+    except InvalidOperation as exc:
+        raise ValueError("Invalid reference rate or volume") from exc
+    if not value.is_finite() or (volume is not None and (not volume.is_finite() or volume < 0)):
+        raise ValueError("Invalid reference rate or volume")
+    if row.get("volumeInBillions") not in (None, ""):
+        volume *= 1_000_000_000
+    return {"rate_date": day, "rate_type": kind.strip(), "value": value, "volume": volume, "source": "NYFED"}
 
 
 def main():
@@ -20,19 +45,12 @@ def main():
     with urllib.request.urlopen(url, timeout=30) as response:
         payload = json.load(response)
     (RAW / "reference_rates_latest.json").write_text(json.dumps(payload, indent=2))
-    rows = []
-    for row in payload.get("refRates", payload.get("data", [])):
-        rows.append({
-            "rate_date": row.get("effectiveDate") or row.get("rate_date") or row.get("date"),
-            "rate_type": row.get("type") or row.get("rate_type") or row.get("rateType"),
-            "value": row.get("percentRate") or row.get("value") or row.get("rate"),
-            "volume": row.get("volumeInBillions") or row.get("volume"),
-            "source": "NYFED",
-        })
+    rows = [parse_rate(row) for row in payload.get("refRates", payload.get("data", []))]
     if not rows:
         raise SystemExit("NY Fed response did not contain recognizable reference-rate rows")
+    CURATED.parent.mkdir(parents=True, exist_ok=True)
     with CURATED.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=["rate_date", "rate_type", "value", "volume", "source"])
+        writer = csv.DictWriter(f, lineterminator="\n", fieldnames=["rate_date", "rate_type", "value", "volume", "source"])
         writer.writeheader()
         writer.writerows(rows)
     print(f"wrote {CURATED}")

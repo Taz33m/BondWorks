@@ -18,6 +18,12 @@ The v1 replay model groups audit events into five phases:
 4. `ANALYTICS`: `ANALYTICS_GENERATED`.
 5. `AUDIT`: fallback phase for any lifecycle event that does not fit the above buckets.
 
+## Ordering
+
+PostgreSQL assigns each audit event an `event_order` when it is inserted. Replay orders by that value and numbers the selected RFQ’s events from one. Events with identical timestamps keep their insertion order. The audit log displays the same order newest first.
+
+Migration V5 backfills existing rows by timestamp, then by known lifecycle dependencies. For otherwise indistinguishable historical ties, the UUID provides a stable fallback. The original order of those ties cannot be recovered.
+
 ## Backend Endpoint
 
 `GET /api/event-replay/rfqs/{rfqId}`

@@ -33,13 +33,20 @@ def fallback():
 def validate(items):
     dealers = {"CITI", "JPM", "GS", "MS", "BOFA", "BARC", "DB"}
     stances = {"WANTS_TO_SELL", "NEUTRAL", "WANTS_TO_BUY", "LOW_BALANCE_SHEET", "LOW_BALANCE"}
+    if not isinstance(items, list) or not items:
+        raise ValueError("Expected a nonempty array of dealer explanations")
     for item in items:
-        assert item["dealer"] in dealers
-        assert item["bond_code"] == "UST-10Y-2036"
-        assert item["stance"] in stances
-        assert 0 <= float(item["inventory_fit_score"]) <= 1
-        assert -3 <= float(item["inventory_adjustment_bps"]) <= 3
-        assert len(item["description"]) <= 280
+        if not isinstance(item, dict) or item.get("dealer") not in dealers:
+            raise ValueError("Unknown dealer")
+        if item.get("bond_code") != "UST-10Y-2036" or item.get("stance") not in stances:
+            raise ValueError("Invalid bond or dealer stance")
+        for field, lower, upper in [("inventory_fit_score", 0, 1), ("inventory_adjustment_bps", -3, 3)]:
+            value = item.get(field)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not lower <= value <= upper:
+                raise ValueError(f"Invalid {field}")
+        text = item.get("description")
+        if not isinstance(text, str) or not text.strip() or len(text) > 280:
+            raise ValueError("Invalid dealer description")
 
 
 def generate():

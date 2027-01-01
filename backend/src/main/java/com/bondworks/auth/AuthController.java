@@ -1,6 +1,7 @@
 package com.bondworks.auth;
 
 import java.util.Map;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -13,6 +14,11 @@ public class AuthController {
 
   public AuthController(AuthService authService) {
     this.authService = authService;
+  }
+
+  @GetMapping("/me")
+  CurrentUser currentUser() {
+    return AuthContext.require();
   }
 
   @PostMapping("/demo-login")

@@ -28,9 +28,18 @@ public class QuoteBoardCacheService {
   public void cacheQuote(UUID rfqId, UUID quoteId, Map<String, Object> quote, int ttlSeconds) {
     safe(() -> {
       String key = rfqKey(rfqId);
+      redis.opsForHash().put(key, "status", "QUOTING");
       redis.opsForHash().put(key, "quote:" + quoteId, objectMapper.writeValueAsString(quote));
       redis.expire(key, Duration.ofSeconds(ttlSeconds + 120L));
     });
+  }
+
+  public void clearBoard(UUID rfqId) {
+    safe(() -> redis.delete(rfqKey(rfqId)));
+  }
+
+  public void removeQuote(UUID rfqId, UUID quoteId) {
+    safe(() -> redis.opsForHash().delete(rfqKey(rfqId), "quote:" + quoteId));
   }
 
   public void cacheIdempotentResponse(UUID userId, String endpoint, String key, Map<String, Object> response) {

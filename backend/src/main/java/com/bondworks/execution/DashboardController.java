@@ -21,12 +21,12 @@ public class DashboardController {
         WITH dealer_coverage AS (
           SELECT
             COUNT(rd.dealer_id) AS requested_dealers,
-            COUNT(q.id) FILTER (WHERE q.status IN ('ACTIVE', 'EXECUTED', 'INACTIVE')) AS dealer_responses
+            COUNT(q.rfq_id) AS dealer_responses
           FROM rfq_dealers rd
-          LEFT JOIN quotes q ON q.rfq_id = rd.rfq_id AND q.dealer_id = rd.dealer_id
+          LEFT JOIN (SELECT DISTINCT dealer_id, rfq_id FROM quotes) q ON q.rfq_id = rd.rfq_id AND q.dealer_id = rd.dealer_id
         )
         SELECT
-          (SELECT COUNT(*) FROM rfqs WHERE status IN ('OPEN', 'QUOTING')) AS active_rfqs,
+          (SELECT COUNT(*) FROM rfqs WHERE status IN ('OPEN', 'QUOTING') AND expires_at > statement_timestamp()) AS active_rfqs,
           (SELECT COALESCE(ROUND(AVG(slippage_bps), 2), 0) FROM execution_analytics) AS avg_slippage_bps,
           (SELECT COUNT(*) FROM trades WHERE executed_at::date = current_date) AS trades_today,
           COALESCE(ROUND((dealer_responses::numeric / NULLIF(requested_dealers, 0)::numeric) * 100, 1), 0) AS dealer_hit_rate
@@ -36,12 +36,13 @@ public class DashboardController {
         "metrics", metrics,
         "active_rfqs", jdbc.queryForList("""
             SELECT r.id, b.ticker AS security, r.side, r.quantity, r.status,
-                   (SELECT q.price FROM quotes q WHERE q.rfq_id = r.id ORDER BY
+                   (SELECT q.price FROM quotes q WHERE q.rfq_id = r.id
+                     AND q.status = 'ACTIVE' AND q.expires_at > statement_timestamp() ORDER BY
                      CASE WHEN r.side = 'BUY' THEN q.price END ASC,
                      CASE WHEN r.side = 'SELL' THEN q.price END DESC LIMIT 1) AS best_price
             FROM rfqs r
             JOIN bonds b ON b.id = r.bond_id
-            WHERE r.status IN ('OPEN', 'QUOTING')
+            WHERE r.status IN ('OPEN', 'QUOTING') AND r.expires_at > statement_timestamp()
             ORDER BY r.created_at DESC
             LIMIT 10
             """),

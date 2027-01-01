@@ -8,38 +8,49 @@
 { "email": "trader@demo.com" }
 ```
 
+Use the returned token in `Authorization: Bearer <token>`. The local SDK sends `X-API-Key` with the configured demo trader key. `GET /api/auth/me` returns the current user’s ID, email, name, and role.
+
 ## RFQ
+
+`GET /api/rfqs/recommendations?bond_id={uuid}&side=BUY&quantity=5000000` returns the ranked dealer list. The scores use sector history when available, then all-sector history or the dealer profile.
 
 `POST /api/rfqs`
 
 ```json
 {
-  "bond_id": "aaaaaaaa-0000-0000-0000-000000000003",
+  "bond_code": "UST-10Y-2036",
   "side": "BUY",
   "quantity": 5000000,
-  "dealer_ids": ["bbbbbbbb-0000-0000-0000-000000000001"],
-  "time_in_force_seconds": 30,
-  "settlement_date": "2026-04-30"
+  "dealer_codes": ["CITI", "JPM", "GS"],
+  "time_in_force_seconds": 30
 }
 ```
+
+You can also supply `bond_id` and `dealer_ids` using UUIDs. A request needs a positive quantity with at most two decimal places and at least one known dealer. Duplicate invitations are collapsed. An unknown dealer rejects the whole request. The optional `settlement_date` uses YYYY-MM-DD and defaults to the next calendar day.
+
+`GET /api/rfqs` lists the latest 20 requests. `GET /api/rfqs/{id}` returns the RFQ and invited dealers. `GET /api/rfqs/{id}/quotes` returns responses ordered by receipt time, dealer code, and quote ID. Execution uses that same order to break price ties.
+
+## Cancel
+
+`POST /api/rfqs/{id}/cancel` cancels an open RFQ and deactivates its quotes. Another cancellation returns the cancelled RFQ. An executed or expired RFQ returns HTTP 409. Only the owner or a demo administrator can cancel or execute an RFQ.
 
 ## Execute
 
 `POST /api/rfqs/{id}/execute`
 
-Headers:
+Send a unique key for each execution. For 24 hours, retrying the same successful request with that key returns the original response. Reusing it with a different quote or rationale returns HTTP 409. The database enforces a single trade per RFQ even after key expiry.
 
 ```text
 Idempotency-Key: any-client-generated-key
 ```
 
-Body:
+Pass the chosen quote ID in the request body.
 
 ```json
 { "quote_id": "quote-uuid" }
 ```
 
-Non-best quote execution requires:
+For a non-best price, include a `reason_code`. The text explanation is optional.
 
 ```json
 {
@@ -63,6 +74,12 @@ Returns:
   "reference_rates": [{ "rate_type": "SOFR", "value": 3.66 }]
 }
 ```
+
+The simulator uses the latest seeded curve and rate dates. The `OPEN` and `Stable` labels are fixed demo values.
+
+## Audit
+
+`GET /api/audit-events` returns the newest 300 matching events. Use `search` for an RFQ ID, actor, or payload text and `event_type` for an exact event filter. Each row contains a structured JSON payload. The workstation exports the displayed result set as CSV with UTC timestamps and full IDs.
 
 ## Event Replay
 

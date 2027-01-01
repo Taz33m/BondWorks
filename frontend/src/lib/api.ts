@@ -21,6 +21,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (current) headers.set('Authorization', `Bearer ${current}`);
   const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
   if (!res.ok) {
+    if (res.status === 401 && current && token() === current && path !== '/api/auth/demo-login') {
+      clearToken();
+      window.dispatchEvent(new Event('bondworks:logout'));
+    }
     let body: AnyRecord = {};
     try {
       body = await res.json();
@@ -38,6 +42,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const api = {
   demoLogin(email = 'trader@demo.com') {
     return request<AnyRecord>('/api/auth/demo-login', { method: 'POST', body: JSON.stringify({ email }) });
+  },
+  currentUser() {
+    return request<AnyRecord>('/api/auth/me');
   },
   bonds() {
     return request<AnyRecord[]>('/api/bonds');
@@ -60,8 +67,7 @@ export const api = {
   quotes(id: string) {
     return request<AnyRecord[]>(`/api/rfqs/${id}/quotes`);
   },
-  execute(rfqId: string, body: AnyRecord) {
-    const key = crypto.randomUUID();
+  execute(rfqId: string, body: AnyRecord, key: string) {
     return request<AnyRecord>(`/api/rfqs/${rfqId}/execute`, {
       method: 'POST',
       headers: { 'Idempotency-Key': key },

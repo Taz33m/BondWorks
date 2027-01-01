@@ -1,6 +1,6 @@
 package com.bondworks.dealers;
 
-import java.math.BigDecimal;
+import com.bondworks.rfq.RfqInput;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -24,14 +24,15 @@ public class DealersController {
 
   @GetMapping("/api/dealers/performance")
   Map<String, Object> performance() {
-    return Map.of("summary", dealerService.performanceSummary(), "dealers", dealerService.performance());
+    var rows = dealerService.performance();
+    return Map.of("summary", dealerService.performanceSummary(rows), "dealers", rows);
   }
 
   @GetMapping("/api/rfqs/recommendations")
   List<Map<String, Object>> recommendations(
       @RequestParam("bond_id") UUID bondId,
       @RequestParam String side,
-      @RequestParam BigDecimal quantity) {
-    return dealerService.recommendations(bondId, side, quantity);
+      @RequestParam String quantity) {
+    return dealerService.recommendations(bondId, RfqInput.side(side), RfqInput.quantity(quantity));
   }
 }

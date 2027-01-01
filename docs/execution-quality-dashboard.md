@@ -23,7 +23,7 @@ The endpoint reads from persisted trade lifecycle tables:
 - `bonds`
 - `dealers`
 
-No new warehouse table is required for v1. The dashboard is intentionally query-backed so seeded trades and newly executed RFQs appear immediately.
+No new warehouse table is required for v1. The summary includes all trades. The slippage chart shows the latest 100 in chronological order, and the comparison table shows the latest 50, newest first. The workstation refreshes every five seconds.
 
 ## Response Shape
 
@@ -60,6 +60,8 @@ The screen includes:
 - Best versus executed quote history table with links back to individual trade analytics.
 
 ## Interpretation
+
+Both dealer dashboards calculate win rate as 100 times executed quotes divided by all quotes from that dealer. An invitation without a response counts toward RFQs sent and contributes no quote. A dealer with no quotes has a displayed win rate of zero. The aggregate rate uses total wins and total quotes before rounding.
 
 - Slippage measures execution versus simulated mid-market.
 - Cover distance measures how close the executed price was to the next-best quote.

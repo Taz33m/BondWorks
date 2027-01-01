@@ -3,7 +3,7 @@
 BondWorks uses three layers of data:
 
 1. **Real public market context**: Treasury curve, SOFR/EFFR/OBFR, optional FRED macro series.
-2. **Real-ish transaction benchmarks**: TRACE-like market prints for tape VWAP and last-print analytics. V1 uses simulated prints unless FINRA access is configured.
+2. **Real-ish transaction benchmarks**: TRACE-like market prints for tape VWAP and last-print analytics. V1 uses simulated prints. FINRA ingestion remains a placeholder.
 3. **Simulated proprietary microstructure**: dealer RFQ quotes, axes, inventory fit, latency, hit rate, relationship quality, execution rationales.
 
 Do not commit real API keys or restricted identifiers. Use safe identifiers:
@@ -32,6 +32,12 @@ data/
     agent_fixtures/
     demo_rfqs/
 ```
+
+## Local fixtures
+
+Flyway migrations seed the application database. The CSV files in `data/curated` are separate examples with a smaller instrument and dealer set. Running the scripts does not update the workstation database.
+
+Run `python3 scripts/validate_data.py` to check the examples offline. The two dealer generators reproduce the five-row snapshots. The reference-rate importer stores volumes in dollars and converts the `volumeInBillions` field when supplied. Missing volume stays blank.
 
 ## Source Rules
 

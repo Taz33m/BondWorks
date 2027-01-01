@@ -33,21 +33,20 @@ public class ExecutionQualityController {
         "slippage_over_time", jdbc.queryForList("""
             SELECT t.executed_at AS bucket, b.code AS bond_code, d.code AS dealer,
                    ROUND(a.slippage_bps, 2) AS slippage_bps
-            FROM trades t
+            FROM (SELECT * FROM trades ORDER BY executed_at DESC, id DESC LIMIT 100) t
             JOIN bonds b ON b.id = t.bond_id
             JOIN dealers d ON d.id = t.dealer_id
             LEFT JOIN execution_analytics a ON a.trade_id = t.id
-            ORDER BY t.executed_at ASC
-            LIMIT 100
+            ORDER BY t.executed_at, t.id
             """),
         "dealer_win_rate", jdbc.queryForList("""
             SELECT d.code AS dealer,
                    COUNT(DISTINCT q.rfq_id) AS rfqs,
-                   COUNT(DISTINCT t.id) AS wins,
-                   COALESCE(ROUND((COUNT(DISTINCT t.id)::numeric / NULLIF(COUNT(DISTINCT q.rfq_id), 0)::numeric) * 100, 1), 0) AS win_rate
+                   COUNT(t.id) AS wins,
+                   COALESCE(ROUND((COUNT(t.id)::numeric / NULLIF(COUNT(q.id), 0)) * 100, 1), 0) AS win_rate
             FROM dealers d
             LEFT JOIN quotes q ON q.dealer_id = d.id
-            LEFT JOIN trades t ON t.dealer_id = d.id AND t.rfq_id = q.rfq_id
+            LEFT JOIN trades t ON t.quote_id = q.id
             GROUP BY d.code
             ORDER BY win_rate DESC, d.code ASC
             """),

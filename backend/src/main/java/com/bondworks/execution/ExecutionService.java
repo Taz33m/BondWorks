@@ -6,16 +6,13 @@ import com.bondworks.auth.AuthContext;
 import com.bondworks.auth.CurrentUser;
 import com.bondworks.cache.QuoteBoardCacheService;
 import com.bondworks.common.ApiException;
-import com.bondworks.common.Numbers;
+import com.bondworks.common.AfterCommit;
+import com.bondworks.rfq.RfqGuard;
 import com.bondworks.events.OutboxService;
 import com.bondworks.websocket.RfqMessagingService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ExecutionService {
   private final JdbcTemplate jdbc;
+  private final RfqGuard guard;
   private final ObjectMapper objectMapper;
   private final AnalyticsService analyticsService;
   private final AuditService auditService;
@@ -37,6 +35,7 @@ public class ExecutionService {
 
   public ExecutionService(
       JdbcTemplate jdbc,
+      RfqGuard guard,
       ObjectMapper objectMapper,
       AnalyticsService analyticsService,
       AuditService auditService,
@@ -44,6 +43,7 @@ public class ExecutionService {
       RfqMessagingService messagingService,
       QuoteBoardCacheService quoteBoardCacheService) {
     this.jdbc = jdbc;
+    this.guard = guard;
     this.objectMapper = objectMapper;
     this.analyticsService = analyticsService;
     this.auditService = auditService;
@@ -63,70 +63,46 @@ public class ExecutionService {
     int inserted = jdbc.update("""
         INSERT INTO idempotency_keys (user_id, endpoint, idempotency_key, request_hash, status, expires_at)
         VALUES (?, ?, ?, ?, 'PROCESSING', now() + interval '24 hours')
-        ON CONFLICT DO NOTHING
+        ON CONFLICT (user_id, endpoint, idempotency_key) DO UPDATE
+        SET request_hash = excluded.request_hash, status = 'PROCESSING', response_body = NULL,
+            http_status = NULL, created_at = now(), expires_at = excluded.expires_at
+        WHERE idempotency_keys.expires_at <= now()
         """, user.id(), endpoint, idempotencyKey, requestHash);
     if (inserted == 0) {
       return replayOrCollision(user.id(), endpoint, idempotencyKey, requestHash);
     }
 
+    // An exception rolls the key back together with the trade.
+    Map<String, Object> body = executeLocked(rfqId, request, user);
     try {
-      Map<String, Object> body = executeLocked(rfqId, request, user);
       jdbc.update("""
           UPDATE idempotency_keys
           SET response_body = ?::jsonb, http_status = 200, status = 'COMPLETED'
           WHERE user_id = ? AND endpoint = ? AND idempotency_key = ?
           """, objectMapper.writeValueAsString(body), user.id(), endpoint, idempotencyKey);
-      quoteBoardCacheService.cacheIdempotentResponse(user.id(), endpoint, idempotencyKey, body);
-      return new ExecutionResult(200, body);
-    } catch (ApiException ex) {
-      jdbc.update("""
-          DELETE FROM idempotency_keys
-          WHERE user_id = ? AND endpoint = ? AND idempotency_key = ? AND status = 'PROCESSING'
-          """, user.id(), endpoint, idempotencyKey);
-      throw ex;
-    } catch (Exception ex) {
-      jdbc.update("""
-          DELETE FROM idempotency_keys
-          WHERE user_id = ? AND endpoint = ? AND idempotency_key = ? AND status = 'PROCESSING'
-          """, user.id(), endpoint, idempotencyKey);
-      throw new IllegalStateException("Execution failed", ex);
+    } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+      throw new IllegalStateException("Unable to serialize execution response", ex);
     }
+    AfterCommit.run(() -> quoteBoardCacheService.clearBoard(rfqId));
+    AfterCommit.run(() -> quoteBoardCacheService.cacheIdempotentResponse(user.id(), endpoint, idempotencyKey, body));
+    return new ExecutionResult(200, body);
   }
 
   private Map<String, Object> executeLocked(UUID rfqId, Map<String, Object> request, CurrentUser user) {
     UUID quoteId = requiredQuoteId(request.get("quote_id"));
-    Map<String, Object> rfq = lockRfq(rfqId);
-    if (!rfq.get("user_id").equals(user.id()) && !user.role().equals("ADMIN")) {
-      throw new ApiException(HttpStatus.NOT_FOUND, "RFQ_NOT_FOUND", "RFQ not found");
-    }
-    String rfqStatus = String.valueOf(rfq.get("status"));
-    if (rfqStatus.equals("EXPIRED")) {
-      throw new ApiException(HttpStatus.CONFLICT, "RFQ_EXPIRED", "RFQ is expired");
-    }
-    if (rfqStatus.equals("CANCELLED")) {
+    var rfq = guard.lock(rfqId, user);
+    if ("CANCELLED".equals(rfq.get("status"))) {
       throw new ApiException(HttpStatus.CONFLICT, "RFQ_CANCELLED", "RFQ is cancelled");
-    }
-    if (rfqStatus.equals("EXECUTED")) {
-      throw new ApiException(HttpStatus.CONFLICT, "RFQ_ALREADY_EXECUTED", "RFQ is already executed");
-    }
-    if (Boolean.TRUE.equals(rfq.get("rfq_expired"))) {
-      jdbc.update("UPDATE rfqs SET status = 'EXPIRED' WHERE id = ?", rfqId);
-      throw new ApiException(HttpStatus.CONFLICT, "RFQ_EXPIRED", "RFQ is expired");
     }
 
     Map<String, Object> selected = lockQuote(rfqId, quoteId);
-    if (!String.valueOf(selected.get("status")).equals("ACTIVE")) {
+    if (!"ACTIVE".equals(selected.get("status"))) {
       throw new ApiException(HttpStatus.CONFLICT, "QUOTE_INACTIVE", "Quote is not active");
     }
-    if (Boolean.TRUE.equals(selected.get("quote_expired"))) {
-      jdbc.update("UPDATE quotes SET status = 'EXPIRED' WHERE id = ?", quoteId);
-      throw new ApiException(HttpStatus.CONFLICT, "QUOTE_EXPIRED", "Quote is expired");
-    }
-
     List<Map<String, Object>> rankedQuotes = rankedExecutableQuotes(rfqId, String.valueOf(rfq.get("side")));
     int rank = selectedRank(rankedQuotes, quoteId);
     if (rank == -1) {
-      throw new ApiException(HttpStatus.CONFLICT, "QUOTE_NOT_EXECUTABLE", "Quote is no longer executable");
+      throw new ApiException(HttpStatus.CONFLICT, "QUOTE_EXPIRED", "Quote is expired");
     }
     Map<String, Object> bestQuote = rankedQuotes.getFirst();
     boolean selectedBest = rank == 1;
@@ -137,8 +113,8 @@ public class ExecutionService {
     }
 
     UUID tradeId = jdbc.queryForObject("""
-        INSERT INTO trades (rfq_id, quote_id, bond_id, dealer_id, user_id, side, quantity, execution_price, execution_yield, settlement_date)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO trades (rfq_id, quote_id, bond_id, dealer_id, user_id, side, quantity, execution_price, execution_yield, settlement_date, executed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, statement_timestamp())
         RETURNING id
         """, UUID.class,
         rfqId,
@@ -174,7 +150,7 @@ public class ExecutionService {
         "rfq_id", rfqId, "quote_id", quoteId, "dealer_id", selected.get("dealer_id")));
     outboxService.enqueue("trade.executed", tradeId, Map.of("trade_id", tradeId, "rfq_id", rfqId, "quote_id", quoteId));
     Map<String, Object> analytics = analyticsService.generate(tradeId, rankedQuotes, rank);
-    messagingService.status(rfqId, Map.of("event_type", "QUOTE_EXECUTED", "rfq_id", rfqId, "quote_id", quoteId, "trade_id", tradeId, "status", "EXECUTED"));
+    AfterCommit.run(() -> messagingService.status(rfqId, Map.of("event_type", "QUOTE_EXECUTED", "rfq_id", rfqId, "quote_id", quoteId, "trade_id", tradeId, "status", "EXECUTED")));
 
     Map<String, Object> response = new LinkedHashMap<>();
     response.put("trade_id", tradeId);
@@ -209,26 +185,13 @@ public class ExecutionService {
     }
   }
 
-  private Map<String, Object> lockRfq(UUID rfqId) {
-    List<Map<String, Object>> rows = jdbc.queryForList("""
-        SELECT r.*, r.expires_at <= now() AS rfq_expired
-        FROM rfqs r
-        WHERE r.id = ?
-        FOR UPDATE
-        """, rfqId);
-    if (rows.isEmpty()) {
-      throw new ApiException(HttpStatus.NOT_FOUND, "RFQ_NOT_FOUND", "RFQ not found");
-    }
-    return rows.getFirst();
-  }
-
   private Map<String, Object> lockQuote(UUID rfqId, UUID quoteId) {
     List<Map<String, Object>> rows = jdbc.queryForList("""
-        SELECT q.*, q.expires_at <= now() AS quote_expired, d.code AS dealer
+        SELECT q.*, d.code AS dealer
         FROM quotes q
         JOIN dealers d ON d.id = q.dealer_id
         WHERE q.id = ? AND q.rfq_id = ?
-        FOR UPDATE
+        FOR UPDATE OF q
         """, quoteId, rfqId);
     if (rows.isEmpty()) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "QUOTE_RFQ_MISMATCH", "Quote does not belong to RFQ");
@@ -237,21 +200,14 @@ public class ExecutionService {
   }
 
   private List<Map<String, Object>> rankedExecutableQuotes(UUID rfqId, String side) {
-    List<Map<String, Object>> quotes = new ArrayList<>(jdbc.queryForList("""
+    return jdbc.queryForList("""
         SELECT q.*, d.code AS dealer
         FROM quotes q
         JOIN dealers d ON d.id = q.dealer_id
-        WHERE q.rfq_id = ? AND q.status = 'ACTIVE' AND q.expires_at > now()
-        """, rfqId));
-    Comparator<Map<String, Object>> comparator = Comparator
-        .comparing((Map<String, Object> q) -> Numbers.bd(q.get("price")))
-        .thenComparing(q -> String.valueOf(q.get("received_at")))
-        .thenComparing(q -> String.valueOf(q.get("dealer")));
-    if (side.equals("SELL")) {
-      comparator = comparator.reversed();
-    }
-    quotes.sort(comparator);
-    return quotes;
+        JOIN rfqs r ON r.id = q.rfq_id
+        WHERE q.rfq_id = ? AND q.status = 'ACTIVE' AND LEAST(r.expires_at, q.expires_at) > statement_timestamp()
+        ORDER BY CASE WHEN ? = 'SELL' THEN -q.price ELSE q.price END, q.received_at, d.code, q.id
+        """, rfqId, side);
   }
 
   private int selectedRank(List<Map<String, Object>> rankedQuotes, UUID quoteId) {

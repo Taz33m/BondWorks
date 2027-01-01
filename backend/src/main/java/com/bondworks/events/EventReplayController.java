@@ -1,5 +1,6 @@
 package com.bondworks.events;
 
+import com.bondworks.audit.AuditService;
 import com.bondworks.common.ApiException;
 import java.util.List;
 import java.util.Map;
@@ -15,15 +16,20 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/event-replay")
 public class EventReplayController {
   private final JdbcTemplate jdbc;
+  private final AuditService audit;
 
-  public EventReplayController(JdbcTemplate jdbc) {
+  public EventReplayController(JdbcTemplate jdbc, AuditService audit) {
+    this.audit = audit;
     this.jdbc = jdbc;
   }
 
   @GetMapping("/rfqs/{rfqId}")
   Map<String, Object> replay(@PathVariable UUID rfqId) {
     List<Map<String, Object>> rfqs = jdbc.queryForList("""
-        SELECT r.id, r.status, r.side, r.quantity, r.created_at, r.expires_at,
+        SELECT r.id, CASE WHEN r.status IN ('OPEN','QUOTING') AND r.expires_at <= statement_timestamp()
+                    THEN 'EXPIRED' ELSE r.status END AS status,
+               r.status IN ('OPEN','QUOTING') AND r.expires_at <= statement_timestamp() AS expiry_pending,
+               r.side, r.quantity, r.created_at, r.expires_at,
                b.code AS bond_code, b.ticker, b.issuer,
                COUNT(DISTINCT q.id) AS quote_count,
                COUNT(DISTINCT t.id) AS trade_count
@@ -47,7 +53,7 @@ public class EventReplayController {
              OR (ae.entity_type = 'TRADE' AND ae.entity_id IN (SELECT id FROM trades WHERE rfq_id = ?))
         )
         SELECT
-          ROW_NUMBER() OVER (ORDER BY se.created_at ASC, se.id ASC) AS sequence,
+          ROW_NUMBER() OVER (ORDER BY se.event_order) AS sequence,
           se.created_at AS occurred_at,
           CASE
             WHEN se.event_type IN ('RFQ_CREATED', 'RFQ_SENT_TO_DEALERS', 'RFQ_CANCELLED', 'RFQ_EXPIRED') THEN 'RFQ'
@@ -60,12 +66,14 @@ public class EventReplayController {
           se.entity_type,
           se.entity_id,
           COALESCE(u.name, 'SYSTEM') AS actor,
-          se.payload,
+          se.payload::text AS payload,
           CASE
             WHEN se.event_type = 'RFQ_CREATED' THEN 'RFQ opened and stored'
             WHEN se.event_type = 'RFQ_SENT_TO_DEALERS' THEN 'Dealer request fan-out recorded'
             WHEN se.event_type = 'QUOTE_RECEIVED' THEN 'Dealer quote received'
             WHEN se.event_type = 'QUOTE_EXPIRED' THEN 'Quote expired'
+            WHEN se.event_type = 'RFQ_EXPIRED' THEN 'RFQ deadline reached'
+            WHEN se.event_type = 'RFQ_CANCELLED' THEN 'RFQ cancelled'
             WHEN se.event_type = 'BEST_EXECUTION_RATIONALE_SUBMITTED' THEN 'Trader submitted best-execution rationale'
             WHEN se.event_type = 'QUOTE_EXECUTED' THEN 'Quote selected for execution'
             WHEN se.event_type = 'TRADE_CREATED' THEN 'Immutable trade record created'
@@ -74,12 +82,12 @@ public class EventReplayController {
           END AS summary
         FROM scoped_events se
         LEFT JOIN users u ON u.id = se.user_id
-        ORDER BY se.created_at ASC, se.id ASC
+        ORDER BY se.event_order
         """, rfqId, rfqId, rfqId);
 
     return Map.of(
         "rfq", rfqs.getFirst(),
-        "events", events,
+        "events", audit.withPayloads(events),
         "phase_order", List.of("RFQ", "QUOTES_RECEIVED", "EXECUTION", "ANALYTICS", "AUDIT"));
   }
 }

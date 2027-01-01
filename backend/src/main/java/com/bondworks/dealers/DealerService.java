@@ -27,30 +27,48 @@ public class DealerService {
 
   public List<Map<String, Object>> recommendations(UUID bondId, String side, BigDecimal quantity) {
     return jdbc.queryForList("""
-        SELECT d.id, d.code, d.name, d.personality, d.avg_latency_ms,
-               COALESCE(a.stance, 'NEUTRAL') AS stance,
-               COALESCE(a.description, 'No specific axe; neutral inventory fit') AS rationale,
-               ROUND(100 * (
-                 0.30 * s.historical_price_quality
-               + 0.20 * s.response_rate
-               + 0.15 * s.latency_score
-               + 0.15 * s.sector_win_rate
-               + 0.10 * s.size_capacity
-               + 0.10 * COALESCE(a.inventory_fit_score, 0.55)
-               ), 0) AS score,
-               s.historical_price_quality, s.response_rate, s.latency_score,
-               s.sector_win_rate, s.size_capacity, COALESCE(a.inventory_fit_score, 0.55) AS inventory_fit
-        FROM dealers d
-        JOIN bonds b ON b.id = ?
-        JOIN dealer_statistics_snapshot s ON s.dealer_id = d.id AND s.sector = b.sector
-        LEFT JOIN dealer_axes a ON a.dealer_id = d.id AND a.bond_id = b.id
-        ORDER BY score DESC, d.code
-        """, bondId);
+        WITH history AS (
+          SELECT dealer_id, AVG(historical_price_quality) AS price_quality, AVG(response_rate) AS response_rate,
+                 AVG(latency_score) AS latency_score, AVG(sector_win_rate) AS win_rate, AVG(size_capacity) AS capacity
+          FROM dealer_statistics_snapshot
+          GROUP BY dealer_id
+        ), candidates AS (
+          SELECT d.id, d.code, d.name, d.personality, d.avg_latency_ms,
+                 COALESCE(a.stance, 'NEUTRAL') AS stance,
+                 COALESCE(a.description, 'Neutral inventory') ||
+                   CASE WHEN s.dealer_id IS NOT NULL THEN ''
+                        WHEN h.dealer_id IS NOT NULL THEN ' · All-sector history'
+                        ELSE ' · Dealer profile' END AS rationale,
+                 COALESCE(s.historical_price_quality, h.price_quality, 0.5) AS historical_price_quality,
+                 COALESCE(s.response_rate, h.response_rate, d.response_probability) AS response_rate,
+                 COALESCE(s.latency_score, h.latency_score, 0.5) AS latency_score,
+                 COALESCE(s.sector_win_rate, h.win_rate, 0.5) AS sector_win_rate,
+                 COALESCE(s.size_capacity, h.capacity, d.size_capacity) AS size_capacity,
+                 CASE WHEN ? AND a.source = 'SIMULATED_INVENTORY' THEN 1 - a.inventory_fit_score
+                      ELSE COALESCE(a.inventory_fit_score, 0.55) END AS inventory_fit
+          FROM dealers d
+          JOIN bonds b ON b.id = ?
+          LEFT JOIN dealer_statistics_snapshot s ON s.dealer_id = d.id AND s.sector = b.sector
+          LEFT JOIN history h ON h.dealer_id = d.id
+          LEFT JOIN dealer_axes a ON a.dealer_id = d.id AND a.bond_id = b.id
+        )
+        SELECT *, ROUND(100 * (
+            0.30 * historical_price_quality + 0.20 * response_rate + 0.15 * latency_score
+          + 0.15 * sector_win_rate + 0.10 * size_capacity + 0.10 * inventory_fit
+        ), 0) AS score
+        FROM candidates
+        ORDER BY score DESC, code
+        """, "SELL".equalsIgnoreCase(side), bondId);
   }
 
   public List<Map<String, Object>> performance() {
     return jdbc.queryForList("""
-        WITH stats AS (
+        WITH invitations AS (
+          -- The historical demo quotes predate the invitation records.
+          SELECT dealer_id, rfq_id FROM rfq_dealers
+          UNION
+          SELECT dealer_id, rfq_id FROM quotes
+        ), stats AS (
           SELECT d.id, d.code,
                  COUNT(DISTINCT rd.rfq_id) AS rfqs,
                  COUNT(q.id) AS quotes,
@@ -58,22 +76,21 @@ public class DealerService {
                  COALESCE(AVG(q.spread_bps), d.base_spread_bps) AS avg_spread,
                  COALESCE(AVG(q.latency_ms), d.avg_latency_ms) AS avg_latency
           FROM dealers d
-          LEFT JOIN rfq_dealers rd ON rd.dealer_id = d.id
-          LEFT JOIN quotes q ON q.dealer_id = d.id
-          LEFT JOIN trades t ON t.dealer_id = d.id
+          LEFT JOIN invitations rd ON rd.dealer_id = d.id
+          LEFT JOIN quotes q ON q.dealer_id = d.id AND q.rfq_id = rd.rfq_id
+          LEFT JOIN trades t ON t.quote_id = q.id
           GROUP BY d.id, d.code, d.base_spread_bps, d.avg_latency_ms
         )
-        SELECT code AS dealer, rfqs, quotes,
+        SELECT code AS dealer, rfqs, quotes, wins,
                CASE WHEN quotes = 0 THEN 0 ELSE ROUND((wins::numeric / quotes::numeric) * 100, 1) END AS win_rate,
                ROUND(avg_spread, 1) AS avg_spread_bps,
                ROUND(avg_latency, 0) AS avg_latency_ms
         FROM stats
-        ORDER BY win_rate DESC, avg_spread_bps ASC
+        ORDER BY win_rate DESC, avg_spread_bps ASC, dealer
         """);
   }
 
-  public Map<String, Object> performanceSummary() {
-    List<Map<String, Object>> rows = performance();
+  public Map<String, Object> performanceSummary(List<Map<String, Object>> rows) {
     BigDecimal totalRfqs = BigDecimal.ZERO;
     BigDecimal totalWins = BigDecimal.ZERO;
     BigDecimal totalQuotes = BigDecimal.ZERO;
@@ -84,11 +101,11 @@ public class DealerService {
       BigDecimal quotes = Numbers.bd(row.get("quotes"));
       totalRfqs = totalRfqs.add(rfqs);
       totalQuotes = totalQuotes.add(quotes);
-      totalWins = totalWins.add(Numbers.bd(row.get("win_rate")).multiply(quotes));
+      totalWins = totalWins.add(Numbers.bd(row.get("wins")));
       weightedLatency = weightedLatency.add(Numbers.bd(row.get("avg_latency_ms")).multiply(quotes));
     }
-    BigDecimal winRate = totalQuotes.compareTo(BigDecimal.ZERO) == 0 ? BigDecimal.ZERO : Numbers.div(totalWins, totalQuotes);
-    BigDecimal latency = totalQuotes.compareTo(BigDecimal.ZERO) == 0 ? BigDecimal.ZERO : Numbers.div(weightedLatency, totalQuotes);
+    BigDecimal winRate = Numbers.div(totalWins.multiply(BigDecimal.valueOf(100)), totalQuotes);
+    BigDecimal latency = Numbers.div(weightedLatency, totalQuotes);
     return Map.of(
         "total_rfqs_sent", totalRfqs,
         "aggregate_win_rate", Numbers.scale(winRate, 1),

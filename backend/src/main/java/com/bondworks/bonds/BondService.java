@@ -39,7 +39,11 @@ public class BondService {
 
   public UUID resolveId(String codeOrId) {
     try {
-      return UUID.fromString(codeOrId);
+      UUID id = UUID.fromString(codeOrId);
+      if (!jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM bonds WHERE id = ?)", Boolean.class, id)) {
+        throw new ApiException(HttpStatus.NOT_FOUND, "BOND_NOT_FOUND", "Bond not found");
+      }
+      return id;
     } catch (IllegalArgumentException ignored) {
       List<UUID> ids = jdbc.query("SELECT id FROM bonds WHERE code = ?", (rs, rowNum) -> (UUID) rs.getObject("id"), codeOrId);
       if (ids.isEmpty()) {

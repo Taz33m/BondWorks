@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import csv
 import json
+import math
+from datetime import date
 import urllib.request
 from pathlib import Path
 
@@ -33,17 +35,23 @@ def main():
     with urllib.request.urlopen(url, timeout=30) as response:
         payload = json.load(response)
     (RAW / "daily_treasury_rates_latest.json").write_text(json.dumps(payload, indent=2))
+    if not payload.get("data"):
+        raise SystemExit("Treasury response contained no records")
     record = payload["data"][0]
     curve_date = record.get("record_date")
+    date.fromisoformat(str(curve_date))
     points = []
     for tenor, candidates in TENOR_FIELDS.items():
         raw_value = next((record.get(key) for key in candidates if record.get(key) not in (None, "")), None)
         if raw_value is not None:
+            if not math.isfinite(float(raw_value)):
+                raise ValueError(f"Invalid rate for {tenor}")
             points.append({"curve_date": curve_date, "tenor": tenor, "rate": raw_value, "source": "UST_TREASURY"})
     if not points:
         raise SystemExit("Treasury response did not contain recognizable tenor fields; inspect raw JSON")
+    CURATED.parent.mkdir(parents=True, exist_ok=True)
     with CURATED.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=["curve_date", "tenor", "rate", "source"])
+        writer = csv.DictWriter(f, lineterminator="\n", fieldnames=["curve_date", "tenor", "rate", "source"])
         writer.writeheader()
         writer.writerows(points)
     print(f"wrote {CURATED}")

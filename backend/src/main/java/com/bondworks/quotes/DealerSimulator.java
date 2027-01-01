@@ -7,22 +7,22 @@ import com.bondworks.events.OutboxService;
 import com.bondworks.websocket.RfqMessagingService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.Instant;
+import java.sql.Timestamp;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class DealerSimulator {
   private static final BigDecimal TEN_THOUSAND = new BigDecimal("10000");
   private final JdbcTemplate jdbc;
+  private final TransactionTemplate transactions;
   private final ScheduledExecutorService quoteScheduler;
   private final AuditService auditService;
   private final OutboxService outboxService;
@@ -31,12 +31,14 @@ public class DealerSimulator {
 
   public DealerSimulator(
       JdbcTemplate jdbc,
+      TransactionTemplate transactions,
       ScheduledExecutorService quoteScheduler,
       AuditService auditService,
       OutboxService outboxService,
       RfqMessagingService messagingService,
       QuoteBoardCacheService quoteBoardCacheService) {
     this.jdbc = jdbc;
+    this.transactions = transactions;
     this.quoteScheduler = quoteScheduler;
     this.auditService = auditService;
     this.outboxService = outboxService;
@@ -46,11 +48,11 @@ public class DealerSimulator {
 
   public void scheduleQuotes(UUID rfqId) {
     List<Map<String, Object>> dealers = jdbc.queryForList("""
-        SELECT d.id AS dealer_id, d.code, d.personality, d.avg_latency_ms, d.base_spread_bps,
-               d.response_probability, d.aggressiveness, d.size_capacity,
-               r.bond_id, r.side, r.quantity, r.time_in_force_seconds,
-               b.code AS bond_code, b.mid_price, b.mid_yield,
-               COALESCE(a.inventory_adjustment_bps, 0) AS inventory_adjustment_bps
+        SELECT d.id AS dealer_id, d.code, d.avg_latency_ms, d.base_spread_bps,
+               d.response_probability, r.time_in_force_seconds, b.code AS bond_code,
+               CASE WHEN r.side = 'SELL' AND a.source = 'SIMULATED_INVENTORY'
+                    THEN -a.inventory_adjustment_bps
+                    ELSE COALESCE(a.inventory_adjustment_bps, 0) END AS inventory_adjustment_bps
         FROM rfq_dealers rd
         JOIN rfqs r ON r.id = rd.rfq_id
         JOIN bonds b ON b.id = r.bond_id
@@ -61,7 +63,6 @@ public class DealerSimulator {
         """, rfqId);
 
     for (Map<String, Object> dealer : dealers) {
-      String code = String.valueOf(dealer.get("code"));
       long latency = demoLatency(dealer);
       if (!shouldRespond(dealer)) {
         continue;
@@ -70,27 +71,27 @@ public class DealerSimulator {
     }
   }
 
-  @Transactional
-  public void createQuote(UUID rfqId, Map<String, Object> dealer) {
+  private void createQuote(UUID rfqId, Map<String, Object> dealer) {
+    // Scheduler callbacks run outside the Spring proxy. Commit the quote and its
+    // audit event together before it can be executed or shown on the board.
+    int ttl = quoteTtlSeconds(dealer, ((Number) dealer.get("time_in_force_seconds")).intValue());
+    var payload = transactions.execute(tx -> persistQuote(rfqId, dealer, ttl));
+    if (payload == null) return;
+    quoteBoardCacheService.cacheQuote(rfqId, (UUID) payload.get("quote_id"), payload, ((Number) dealer.get("time_in_force_seconds")).intValue());
+    messagingService.quote(rfqId, payload);
+    messagingService.status(rfqId, Map.of("event_type", "RFQ_STATUS", "rfq_id", rfqId, "status", "QUOTING"));
+  }
+
+  private Map<String, Object> persistQuote(UUID rfqId, Map<String, Object> dealer, int ttl) {
     List<Map<String, Object>> rfqs = jdbc.queryForList("""
-        SELECT r.id, r.status, r.expires_at, r.expires_at <= now() AS rfq_expired,
-               r.side, r.quantity, r.time_in_force_seconds,
-               b.mid_price, b.mid_yield
+        SELECT r.side, r.quantity, b.mid_price, b.mid_yield
         FROM rfqs r
         JOIN bonds b ON b.id = r.bond_id
-        WHERE r.id = ?
+        WHERE r.id = ? AND r.status IN ('OPEN', 'QUOTING') AND r.expires_at > clock_timestamp()
+        FOR UPDATE OF r
         """, rfqId);
-    if (rfqs.isEmpty()) {
-      return;
-    }
+    if (rfqs.isEmpty()) return null;
     Map<String, Object> rfq = rfqs.getFirst();
-    if (!List.of("OPEN", "QUOTING").contains(String.valueOf(rfq.get("status")))) {
-      return;
-    }
-    if (Boolean.TRUE.equals(rfq.get("rfq_expired"))) {
-      return;
-    }
-
     String rfqSide = String.valueOf(rfq.get("side"));
     BigDecimal mid = Numbers.bd(rfq.get("mid_price"));
     BigDecimal midYield = Numbers.bd(rfq.get("mid_yield"));
@@ -101,20 +102,22 @@ public class DealerSimulator {
         ? midYield.subtract(delta.multiply(new BigDecimal("0.45")))
         : midYield.add(delta.multiply(new BigDecimal("0.45")));
     int latency = (int) demoLatency(dealer);
-    int ttl = quoteTtlSeconds(dealer, ((Number) rfq.get("time_in_force_seconds")).intValue());
     UUID dealerId = (UUID) dealer.get("dealer_id");
-    UUID quoteId;
-    try {
-      quoteId = jdbc.queryForObject("""
-          INSERT INTO quotes (rfq_id, dealer_id, side, price, yield_value, spread_bps, quantity, status, expires_at, latency_ms, response_latency_ms, quote_reason)
-          VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', LEAST((SELECT expires_at FROM rfqs WHERE id = ?), now() + (? * interval '1 second')), ?, ?, ?)
-          RETURNING id
-          """, UUID.class, rfqId, dealerId, rfqSide.equals("BUY") ? "OFFER" : "BID",
-          Numbers.scale(price, 6), Numbers.scale(yield, 6), Numbers.scale(spreadBps, 6),
-          rfq.get("quantity"), rfqId, ttl, latency, latency, quoteReason(dealer, rfqSide));
-    } catch (DuplicateKeyException ex) {
-      return;
-    }
+    String reason = quoteReason(dealer, rfqSide, spreadBps);
+    // Use the database clock after acquiring the RFQ lock, including any time spent waiting.
+    var inserted = jdbc.queryForList("""
+        INSERT INTO quotes (rfq_id, dealer_id, side, price, yield_value, spread_bps, quantity,
+                            status, received_at, expires_at, latency_ms, response_latency_ms, quote_reason)
+        SELECT id, ?, ?, ?, ?, ?, quantity, 'ACTIVE', statement_timestamp(),
+               LEAST(expires_at, statement_timestamp() + (? * interval '1 second')), ?, ?, ?
+        FROM rfqs WHERE id = ? AND expires_at > statement_timestamp()
+        RETURNING id, received_at, expires_at
+        """, dealerId, rfqSide.equals("BUY") ? "OFFER" : "BID",
+        Numbers.scale(price, 6), Numbers.scale(yield, 6), Numbers.scale(spreadBps, 6),
+        ttl, latency, latency, reason, rfqId);
+    if (inserted.isEmpty()) return null;
+    var quote = inserted.getFirst();
+    UUID quoteId = (UUID) quote.get("id");
 
     jdbc.update("UPDATE rfqs SET status = 'QUOTING' WHERE id = ? AND status = 'OPEN'", rfqId);
     auditService.record("QUOTE_RECEIVED", "QUOTE", quoteId, null, Map.of(
@@ -138,11 +141,10 @@ public class DealerSimulator {
     quotePayload.put("status", "ACTIVE");
     quotePayload.put("latency_ms", latency);
     quotePayload.put("response_latency_ms", latency);
-    quotePayload.put("quote_reason", quoteReason(dealer, rfqSide));
-    quotePayload.put("received_at", Instant.now().toString());
-    quoteBoardCacheService.cacheQuote(rfqId, quoteId, quotePayload, ttl);
-    messagingService.quote(rfqId, quotePayload);
-    messagingService.status(rfqId, Map.of("event_type", "RFQ_STATUS", "rfq_id", rfqId, "status", "QUOTING"));
+    quotePayload.put("quote_reason", reason);
+    quotePayload.put("received_at", ((Timestamp) quote.get("received_at")).toInstant().toString());
+    quotePayload.put("expires_at", ((Timestamp) quote.get("expires_at")).toInstant().toString());
+    return quotePayload;
   }
 
   private boolean shouldRespond(Map<String, Object> dealer) {
@@ -189,7 +191,7 @@ public class DealerSimulator {
     BigDecimal sizePenalty = quantity.compareTo(new BigDecimal("5000000")) > 0 ? new BigDecimal("1.2") : new BigDecimal("0.4");
     BigDecimal volatilityPenalty = new BigDecimal("0.6");
     BigDecimal inventoryAdjustment = Numbers.bd(dealer.get("inventory_adjustment_bps"));
-    BigDecimal noise = BigDecimal.valueOf(Math.abs(String.valueOf(dealer.get("code")).hashCode() % 7)).divide(new BigDecimal("10"), 2, RoundingMode.HALF_UP);
+    BigDecimal modeled = base.add(sizePenalty).add(volatilityPenalty).add(inventoryAdjustment).max(BigDecimal.ONE);
     if (String.valueOf(dealer.get("bond_code")).equals("UST-10Y-2036")) {
       return switch (String.valueOf(dealer.get("code"))) {
         case "CITI" -> new BigDecimal("5.7");
@@ -198,24 +200,19 @@ public class DealerSimulator {
         case "MS" -> new BigDecimal("9.3");
         case "BOFA" -> new BigDecimal("10.2");
         case "BARC" -> new BigDecimal("12.0");
-        default -> base.add(sizePenalty).add(volatilityPenalty).add(inventoryAdjustment).add(noise);
+        default -> modeled;
       };
     }
-    return base.add(sizePenalty).add(volatilityPenalty).add(inventoryAdjustment).add(noise).max(new BigDecimal("1.0"));
+    return modeled;
   }
 
-  private String quoteReason(Map<String, Object> dealer, String rfqSide) {
-    String code = String.valueOf(dealer.get("code"));
-    String bondCode = String.valueOf(dealer.get("bond_code"));
-    String sideLabel = rfqSide.equals("BUY") ? "offer" : "bid";
-    String axe = String.valueOf(dealer.getOrDefault("inventory_adjustment_bps", "0"));
-    return switch (code) {
-      case "CITI" -> "CITI quote tightened because its simulated axe is to reduce " + bondCode + " inventory; inventory adjustment " + axe + " bps improves the " + sideLabel + ".";
-      case "JPM" -> "JPM responded quickly with neutral inventory fit; price is wider than the best quote but strong on latency.";
-      case "GS" -> "GS quote reflects good depth but a weaker inventory fit for this RFQ direction.";
-      case "MS" -> "MS quote is wider due to simulated balance-sheet cost and slower response profile.";
-      case "BARC" -> "BARC is included for price discovery; outlier profile creates slower and wider liquidity.";
-      default -> code + " quote generated from seeded dealer profile, size penalty, volatility penalty, and inventory fit.";
-    };
+  private String quoteReason(Map<String, Object> dealer, String rfqSide, BigDecimal spread) {
+    String side = rfqSide.equals("BUY") ? "offer" : "bid";
+    String quote = dealer.get("code") + " " + side + " on " + dealer.get("bond_code");
+    if ("UST-10Y-2036".equals(dealer.get("bond_code"))) {
+      return quote + " uses a scripted demo spread of " + spread + " bps.";
+    }
+    BigDecimal adjustment = Numbers.bd(dealer.get("inventory_adjustment_bps")).stripTrailingZeros();
+    return quote + " includes a simulated inventory adjustment of " + adjustment.toPlainString() + " bps.";
   }
 }

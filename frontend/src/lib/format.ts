@@ -1,7 +1,19 @@
+// Keep invalid text visible so a sign or a decimal point cannot silently change the order.
+export function parseQuantity(input: string) {
+  const text = input.trim();
+  if (!/^\$?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(text)) return null;
+  const [dollars, fraction = ''] = text.replace(/[$,]/g, '').split('.');
+  const cents = Number(dollars + fraction.padEnd(2, '0'));
+  if (!Number.isSafeInteger(cents) || cents <= 0) return null;
+  const value = cents / 100;
+  return value.toFixed(2) === Number(dollars) + '.' + fraction.padEnd(2, '0') ? value : null;
+}
+
 export function money(value: unknown, compact = false) {
-  const n = Number(value ?? 0);
-  if (compact && Math.abs(n) >= 1_000_000) return `$${Math.round(n / 1_000_000)}MM`;
-  return n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  if (value == null || value === '' || !Number.isFinite(Number(value))) return '--';
+  const n = Number(value);
+  if (compact && Math.abs(n) >= 1_000_000 && n % 1000 === 0) return `$${n / 1_000_000}MM`;
+  return n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 2 });
 }
 
 export function px(value: unknown) {

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel
 
 
 class Quote(BaseModel):
@@ -17,14 +18,24 @@ class Quote(BaseModel):
     quantity: Decimal
     status: str
     latency_ms: int | None = None
+    expires_at: AwareDatetime | None = None
+
+    @property
+    def is_active(self) -> bool:
+        return self.status == "ACTIVE" and (
+            self.expires_at is None or self.expires_at > datetime.now(timezone.utc)
+        )
 
 
 class QuoteList(list[Quote]):
     def best_by_price(self, rfq_side: str = "BUY") -> Quote:
-        active = [quote for quote in self if quote.status == "ACTIVE"]
+        side = rfq_side.upper()
+        if side not in {"BUY", "SELL"}:
+            raise ValueError("RFQ side must be BUY or SELL")
+        active = [quote for quote in self if quote.is_active]
         if not active:
             raise ValueError("No active quotes available")
-        return min(active, key=lambda q: q.price) if rfq_side == "BUY" else max(active, key=lambda q: q.price)
+        return min(active, key=lambda q: q.price) if side == "BUY" else max(active, key=lambda q: q.price)
 
 
 class Rfq(BaseModel):
@@ -37,7 +48,7 @@ class Rfq(BaseModel):
 
 
 class Trade(BaseModel):
-    trade_id: str = Field(alias="trade_id")
+    trade_id: str
     rfq_id: str
     status: str
     execution_price: Decimal
