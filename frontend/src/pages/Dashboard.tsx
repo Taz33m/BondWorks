@@ -6,9 +6,9 @@ import { api, type AnyRecord } from '../lib/api';
 import { bps, localTime, money, pct, px } from '../lib/format';
 import { Loading, Metric, RequestError, StatusTape } from '../shared';
 
-type Point = { tenor: string; rate: number; curve_date: string };
+import { spreadBps, type CurvePoint } from '../lib/curve';
 
-function YieldCurve({ curve }: { curve: Point[] }) {
+function YieldCurve({ curve }: { curve: CurvePoint[] }) {
   const [focus, setFocus] = useState<string>();
   if (!curve.length) return <p className="empty">No curve available.</p>;
   const rates = curve.map(p => p.rate);
@@ -18,9 +18,22 @@ function YieldCurve({ curve }: { curve: Point[] }) {
   const y = (rate: number) => 180 - ((rate - lower) / range) * 154;
   const coords = rates.map((r, i) => x(i) + ',' + y(r)).join(' ');
   const current = curve.find(p => p.tenor === (focus ?? '10Y')) ?? curve[0];
+  const index = curve.indexOf(current);
+  const destinations: Record<string, number> = {
+    ArrowLeft: index - 1, ArrowDown: index - 1, ArrowRight: index + 1,
+    ArrowUp: index + 1, Home: 0, End: curve.length - 1,
+  };
   return <>
     <div className="curve-readout mono"><b>{current.tenor}</b> {pct(current.rate, 2)} <small>{curve[0].curve_date}</small></div>
-    <svg viewBox="0 0 460 212" className="curve" aria-label="Seeded Treasury curve by tenor" onMouseLeave={() => setFocus(undefined)}>
+    <svg viewBox="0 0 460 212" className="curve" role="slider" tabIndex={0}
+      aria-label="Treasury tenor" aria-valuemin={1} aria-valuemax={curve.length} aria-valuenow={index + 1}
+      aria-valuetext={current.tenor + ' at ' + pct(current.rate, 2)}
+      onKeyDown={event => {
+        const next = destinations[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        setFocus(curve[Math.max(0, Math.min(curve.length - 1, next))].tenor);
+      }}>
       <defs><linearGradient id="curveFill" x2="0" y2="1"><stop stopColor="#6bafff" stopOpacity=".25" /><stop offset="100%" stopColor="#6bafff" stopOpacity=".01" /></linearGradient></defs>
       {[0,1,2,3,4].map(i => <g key={i}>
         <line x1="44" x2="448" y1={180-i*38.5} y2={180-i*38.5} stroke="var(--border)" strokeDasharray="3 4" />
@@ -28,7 +41,7 @@ function YieldCurve({ curve }: { curve: Point[] }) {
       </g>)}
       <polygon points={`46,180 ${coords} ${x(rates.length-1)},180`} fill="url(#curveFill)" />
       <polyline points={coords} stroke="var(--blue)" strokeWidth="2.5" strokeLinejoin="round" fill="none" />
-      {curve.map((p,i) => <g key={p.tenor} onMouseEnter={() => setFocus(p.tenor)}>
+      {curve.map((p,i) => <g key={p.tenor} onMouseMove={() => setFocus(p.tenor)} onClick={() => setFocus(p.tenor)}>
         <rect x={x(i)-15} y="5" width="30" height="200" fill="transparent" />
         {current === p && <line x1={x(i)} x2={x(i)} y1={y(p.rate)} y2={180} stroke="var(--green)" strokeDasharray="3 4"/>}
         <circle cx={x(i)} cy={y(p.rate)} r={current === p ? 5 : 3} fill={current === p ? 'var(--green)' : 'var(--blue)'} />
@@ -36,6 +49,9 @@ function YieldCurve({ curve }: { curve: Point[] }) {
         <title>{p.tenor} · {pct(p.rate, 2)}</title>
       </g>)}
     </svg>
+    <div className="curve-spreads">
+      {['2Y', '3M'].map(short => <span key={short}>10Y − {short} <b className="mono">{bps(spreadBps(curve, '10Y', short))}</b></span>)}
+    </div>
   </>;
 }
 
@@ -68,7 +84,8 @@ function Watchlist() {
 
 export function Dashboard() {
   const desk = useQuery({ queryKey: ['dashboard'], queryFn: api.dashboard, refetchInterval: 4000 });
-  const market = useQuery({ queryKey: ['market-context'], queryFn: api.marketContext });
+  const [asOf, setAsOf] = useState('');
+  const market = useQuery({ queryKey: ['market-context', asOf], queryFn: () => api.marketContext(asOf) });
   if (desk.isError) return <RequestError error={desk.error} />;
   const stats = desk.data?.metrics;
   const requests: AnyRecord[] = desk.data?.active_rfqs ?? [];
@@ -88,10 +105,14 @@ export function Dashboard() {
       <Watchlist />
       <section className="panel market-curve">
         <div className="panel-header"><h2>US Treasury curve</h2><span className="badge">Seeded</span></div>
+        <div className="curve-controls">
+          <label>Rates as of <input type="date" value={asOf} onChange={e => setAsOf(e.target.value)} /></label>
+          <button type="button" disabled={!asOf} onClick={() => setAsOf('')}>Latest</button>
+        </div>
         {market.isError ? <RequestError error={market.error} /> : market.isLoading ? <Loading /> :
-          <YieldCurve curve={market.data?.yield_curve ?? []} />}
+          <YieldCurve key={asOf} curve={market.data?.yield_curve ?? []} />}
         {market.data && (market.data.reference_rates.length ? <div className="rate-strip">
-          {market.data.reference_rates.map((r: AnyRecord) =>
+          {market.data.reference_rates.map(r =>
             <div key={r.rate_type} title={r.source}>
               <span className="label">{r.rate_type}</span><b className="mono">{pct(r.value, 2)}</b>
               <time className="mono" dateTime={r.rate_date}>{r.rate_date}</time>

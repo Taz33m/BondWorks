@@ -136,3 +136,21 @@ test('browse older audit records without duplicating the live feed', async ({ pa
   await expect(page.getByText('No events match these filters.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'CSV Export (0)' })).toBeDisabled();
 });
+
+test('navigate dated rates with the keyboard and recover from an empty snapshot', async ({ page }) => {
+  const curve = page.getByRole('slider', { name: 'Treasury tenor' });
+  await expect(curve).toHaveAttribute('aria-valuetext', /^10Y at /);
+  await curve.press('Home');
+  await expect(curve).toHaveAttribute('aria-valuenow', '1');
+  await curve.press('ArrowRight');
+  await expect(curve).toHaveAttribute('aria-valuenow', '2');
+  await curve.press('End');
+  await expect(curve).toHaveAttribute('aria-valuetext', /^30Y at /);
+  await page.getByLabel('Rates as of').fill('2000-01-01');
+  await expect(page.getByText('No curve available.')).toBeVisible();
+  await expect(page.getByText('No reference rates available.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Request UST-10Y-2036' })).toBeVisible();
+  await page.getByRole('button', { name: 'Latest' }).click();
+  await expect(curve).toHaveAttribute('aria-valuetext', /^10Y at /);
+  await expect(page.getByText('SOFR', { exact: true })).toBeVisible();
+});

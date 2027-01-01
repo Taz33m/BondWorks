@@ -200,3 +200,26 @@ dialog textarea { padding: 12px !important; height: 82px !important; margin-bott
 .ticket-tape .table td, .ticket-tape .table th { padding-inline: 8px; }
 .tape-preview { display: flex; flex-wrap: wrap; padding: 14px 18px 0; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--muted); }
 .tape-preview .mono { font-size: 13px; color: var(--blue-soft); }
+
+.curve-controls, .curve-spreads {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  margin: 12px 18px;
+}
+.curve-controls { margin-bottom: 0; }
+.curve-controls input, .curve-controls button {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--blue);
+  background: transparent;
+}
+.curve-controls input { color: inherit; margin-left: 6px; color-scheme: dark; }
+.curve-controls button:disabled { opacity: .6; color: var(--muted); }
+.curve-spreads b { font-weight: 500; color: var(--green); margin-left: 4px; }
+.curve[role="slider"] { cursor: crosshair; }

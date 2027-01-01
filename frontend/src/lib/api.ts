@@ -1,3 +1,4 @@
+import type { MarketContext } from './curve';
 import type { TapePreview } from './tape';
 
 const proxy = import.meta.env.VITE_SAME_ORIGIN === 'true';
@@ -122,8 +123,9 @@ export const api = {
   executionQuality() {
     return request<AnyRecord>('/api/execution-quality');
   },
-  marketContext() {
-    return request<AnyRecord>('/api/market/context');
+  marketContext(asOf = '') {
+    const query = asOf ? '?' + new URLSearchParams({ as_of: asOf }) : '';
+    return request<MarketContext>('/api/market/context' + query);
   }
 };
 
