@@ -8,8 +8,6 @@ from __future__ import annotations
 import os
 import time
 from collections import Counter
-from datetime import datetime
-from decimal import Decimal, ROUND_HALF_UP
 from uuid import uuid4
 
 import httpx
@@ -17,42 +15,10 @@ import httpx
 from bondworks import Client
 
 
-def require(condition: bool, message: str) -> None:
-    if not condition:
-        raise RuntimeError(message)
-
-
-def instant(value: str) -> datetime:
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
-
-
-def verify_snapshot(record: dict) -> None:
-    """Independently recompute the ranking and USD opportunity cost from the export."""
-    offers = record["quotes"]
-    label = record["trade_id"]
-    require(record["simulated"] and record["side"] in {"BUY", "SELL"}, label)
-    direction = 1 if record["side"] == "BUY" else -1
-    require(0 < len(offers) <= record["invited"], label)
-    prices = [Decimal(str(offer["price"])) for offer in offers]
-    at = instant(record["executed_at"])
-    require(at < instant(record["expires_at"]), f"{label}: RFQ expired")
-    priority = []
-    for price, quote in zip(prices, offers):
-        arrived = instant(quote["received_at"])
-        require(arrived <= at < instant(quote["expires_at"]), f"{label}: quote outside its lifetime")
-        priority.append((direction * price, arrived, quote["dealer"], quote["quote_id"]))
-    require(priority == sorted(priority), f"{label}: unexpected price order")
-    require(len({q["dealer"] for q in offers}) == len(offers), f"{label}: duplicate dealer")
-    quantity = Decimal(str(record["quantity"]))
-    for rank, (offer, price) in enumerate(zip(offers, prices), start=1):
-        cost = (direction * (price - prices[0]) * quantity / 100).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
-        require(rank == offer["rank"] and cost == Decimal(str(offer["cost_vs_best_usd"])), f"{label}: offer {rank}")
-    rank = record["analytics"]["selected_quote_rank"]
-    require(1 <= rank <= len(offers), f"{label}: invalid rank")
-    selected = offers[rank - 1]
-    require(selected["price"] == record["execution_price"], f"{label}: wrong execution price")
-    require(selected["quote_id"] == record["selected_quote_id"], f"{label}: wrong quote")
-    require(selected["cost_vs_best_usd"] == record["analytics"]["missed_savings_usd"], f"{label}: wrong cost")
+if __package__:
+    from .verify_evidence import require, verify_snapshot
+else:
+    from verify_evidence import require, verify_snapshot
 
 
 def main() -> None:

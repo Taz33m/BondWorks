@@ -166,6 +166,16 @@ with Client() as desk:
 
 Use `cancel_rfq` to withdraw an open request. Pass a client-generated `idempotency_key` to `execute_quote` and reuse it with identical inputs when retrying. See [API details](docs/api.md).
 
+## Verify an execution report offline
+
+After downloading a report from the workstation, use Python 3.10+ with no extra packages. Replace the example path with your file.
+
+```bash
+python3 scripts/verify_evidence.py path/to/bondworks-trade.json
+```
+
+The verifier recomputes quote priority, eligibility, missed savings, cover, price dispersion and slippage using decimal arithmetic. It checks every supplied file and exits with a failure code if any check fails. It can confirm internal consistency only. It cannot establish who created the file or whether a quote was omitted.
+
 ## Reproduce the 50-trade check
 
 Run `.venv/bin/python scripts/verify_market.py` against a local Compose stack after installing the SDK. **This adds 50 simulated trades to the local history.** It submits a $5 million buy and sell for each bond, invites every dealer, then waits six seconds after submission before selecting prices. The script retries each fill and independently checks each export's ranking, dollar costs and replay sequence.
